@@ -32,7 +32,10 @@ std::unique_ptr<DocumentEngine> createEngine(const QString& path) {
         return std::make_unique<ChmEngine>();
     }
 
-    if (suffix == "cbr" || suffix == "cb7") {
+    if (suffix == "cbz" || suffix == "cbr" || suffix == "cb7") {
+        // All comic containers use one engine/decoder. CBZ is handled here
+        // rather than by MuPDF's CBZ handler so the same image format has the
+        // same behavior in ZIP, RAR, and 7-Zip archives.
         qDebug() << "createEngine: Comic engine for" << path;
         return std::make_unique<ComicEngine>();
     }

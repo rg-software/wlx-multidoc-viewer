@@ -308,6 +308,7 @@ add_library(wlx-multidoc-viewer SHARED
     src/djvuengine.cpp
     src/chmengine.cpp
         src/comicengine.cpp
+        src/comicimage.cpp
         src/fb2zipengine.cpp
         src/naturalsort.cpp
         src/imageengine.cpp
@@ -425,6 +426,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         src/djvuengine.cpp
         src/chmengine.cpp
         src/comicengine.cpp
+        src/comicimage.cpp
         src/fb2zipengine.cpp
         src/naturalsort.cpp
         src/imageengine.cpp
@@ -460,6 +462,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         src/djvuengine.cpp
         src/chmengine.cpp
         src/comicengine.cpp
+        src/comicimage.cpp
         src/fb2zipengine.cpp
         src/naturalsort.cpp
         src/imageengine.cpp
@@ -497,6 +500,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         src/djvuengine.cpp
         src/chmengine.cpp
         src/comicengine.cpp
+        src/comicimage.cpp
         src/fb2zipengine.cpp
         src/naturalsort.cpp
         src/imageengine.cpp
@@ -526,6 +530,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         src/djvuengine.cpp
         src/chmengine.cpp
         src/comicengine.cpp
+        src/comicimage.cpp
         src/fb2zipengine.cpp
         src/naturalsort.cpp
         src/imageengine.cpp
@@ -570,6 +575,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         src/djvuengine.cpp
         src/chmengine.cpp
         src/comicengine.cpp
+        src/comicimage.cpp
         src/naturalsort.cpp
         src/imageengine.cpp
         src/pluginconfig.cpp
@@ -692,6 +698,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         src/djvuengine.cpp
         src/chmengine.cpp
         src/comicengine.cpp
+        src/comicimage.cpp
         src/fb2zipengine.cpp
         src/imageengine.cpp
     )
@@ -725,6 +732,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         src/djvuengine.cpp
         src/chmengine.cpp
         src/comicengine.cpp
+        src/comicimage.cpp
         src/fb2zipengine.cpp
         src/imageengine.cpp
     )
@@ -831,12 +839,39 @@ if(WLX_BUILD_HARNESS AND WIN32)
         src/djvuengine.cpp
         src/chmengine.cpp
         src/comicengine.cpp
+        src/comicimage.cpp
         src/naturalsort.cpp
         src/imageengine.cpp
         src/pluginconfig.cpp
     )
     target_include_directories(harness-comic-errors PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}")
     target_link_libraries(harness-comic-errors
+        Qt6::Core
+        Qt6::Gui
+        ${MUPDF_TARGET}
+        ${DJVU_TARGET}
+        LibArchive::LibArchive
+        chmlib::chmlib
+    )
+
+    # Headless cross-container comic harness (unify-comic-archive-engine):
+    # same page set in CBZ/CBR/CB7 must give identical page counts, dimensions,
+    # and pixels; .zip remains with Fb2ZipEngine; dimensions come from headers.
+    add_executable(harness-comic-unify
+        tests/harness_comic_unify.cpp
+        src/formatdispatcher.cpp
+        src/fb2zipengine.cpp
+        src/mupdfengine.cpp
+        src/djvuengine.cpp
+        src/chmengine.cpp
+        src/comicengine.cpp
+        src/comicimage.cpp
+        src/naturalsort.cpp
+        src/imageengine.cpp
+        src/pluginconfig.cpp
+    )
+    target_include_directories(harness-comic-unify PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(harness-comic-unify
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}

@@ -11,10 +11,11 @@
 
 struct archive;
 
-// Comic book archive engine for RAR-based (CBR) and 7-Zip-based (CB7)
+// Comic book archive engine for CBZ (ZIP), CBR (RAR), and CB7 (7-Zip)
 // containers, read through libarchive. Pages are the image entries inside
-// the archive in natural order; each page is decoded through Qt's image
-// loader into a bitmap. Image-only content: no text layer, no outline.
+// the archive in natural order; each page is decoded by the shared comic image
+// layer (Qt first, MuPDF fallback) into a bitmap. Image-only content: no text
+// layer, no outline.
 class ComicEngine : public DocumentEngine {
 public:
     ComicEngine() = default;
@@ -30,6 +31,10 @@ public:
     QString metadata(const QString& key) const override;
     QVector<OutlineItem> outline() const override;
     PageInfo pageDimensions(int page) const override;
+
+    // Diagnostic/test hook: number of page images fully decoded so far.
+    static int decodedPageCount();
+    static void resetDecodedPageCount();
 
 private:
     // Callers must hold m_mutex; helpers below assume it.

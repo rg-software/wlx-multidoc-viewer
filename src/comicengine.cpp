@@ -1,4 +1,5 @@
 #include "comicengine.h"
+#include "comicimage.h"
 #include "naturalsort.h"
 
 #include <archive.h>
@@ -11,15 +12,41 @@
 #include <QDebug>
 
 #include <algorithm>
+#include <atomic>
 
 namespace {
 
-bool isImageEntry(const QString& name) {
-    return name.endsWith(QLatin1String(".png"), Qt::CaseInsensitive) ||
-           name.endsWith(QLatin1String(".jpg"), Qt::CaseInsensitive) ||
-           name.endsWith(QLatin1String(".jpeg"), Qt::CaseInsensitive) ||
-           name.endsWith(QLatin1String(".gif"), Qt::CaseInsensitive) ||
-           name.endsWith(QLatin1String(".bmp"), Qt::CaseInsensitive);
+std::atomic<int> g_decodedPageCount{0};
+
+// Enough bytes for the image headers MuPDF/Qt need to report dimensions;
+// JPEG SOF markers after large EXIF blocks are the practical worst case.
+constexpr qsizetype kProbePrefixBytes = 256 * 1024;
+
+// Reads a bounded entry prefix and probes its dimensions without decoding the
+// full image. The caller skips any remaining payload afterwards.
+QSize probeEntryPrefix(struct archive* ar) {
+    QByteArray prefix;
+    const void* block = nullptr;
+    size_t size = 0;
+    la_int64_t offset = 0;
+    while (prefix.size() < kProbePrefixBytes) {
+        const int r = ::archive_read_data_block(ar, &block, &size, &offset);
+        if (r == ARCHIVE_EOF)
+            break;
+        if (r < ARCHIVE_OK)
+            return {};
+        if (size == 0)
+            continue;
+        const qsizetype take = std::min<qsizetype>(
+            kProbePrefixBytes - prefix.size(),
+            static_cast<qsizetype>(size));
+        prefix.append(static_cast<const char*>(block), take);
+        if (take < static_cast<qsizetype>(size))
+            break;
+    }
+    if (prefix.isEmpty())
+        return {};
+    return probeComicImageSize(prefix);
 }
 
 } // namespace
@@ -65,6 +92,7 @@ bool ComicEngine::open(const QString& path) {
     }
 
     bool readable = false;
+    QHash<QString, PageInfo> probedDims;
     struct archive_entry* entry = nullptr;
     for (;;) {
         r = ::archive_read_next_header(ar, &entry);
@@ -93,8 +121,17 @@ bool ComicEngine::open(const QString& path) {
         const char* pn = ::archive_entry_pathname_utf8(entry);
         if (!pn)
             pn = ::archive_entry_pathname(entry);
-        if (pn && isImageEntry(QString::fromUtf8(pn)))
-            m_pages.append(QString::fromUtf8(pn));
+        if (pn && isComicImageEntry(QString::fromUtf8(pn))) {
+            const QString name = QString::fromUtf8(pn);
+            m_pages.append(name);
+            const QSize dims = probeEntryPrefix(ar);
+            if (dims.isValid() && !dims.isEmpty()) {
+                PageInfo info;
+                info.width = dims.width();
+                info.height = dims.height();
+                probedDims.insert(name, info);
+            }
+        }
         ::archive_read_data_skip(ar);
     }
     ::archive_read_free(ar);
@@ -109,6 +146,14 @@ bool ComicEngine::open(const QString& path) {
                   [](const QString& a, const QString& b) {
                       return naturalCompare(a, b) < 0;
                   });
+    }
+
+    // Cache header-only dimensions after natural sorting assigns final page
+    // numbers; pageDimensions() falls back to a decode only for probe misses.
+    for (int i = 0; i < m_pages.size(); ++i) {
+        const auto it = probedDims.constFind(m_pages.at(i));
+        if (it != probedDims.cend())
+            m_dimCache.insert(i + 1, it.value());
     }
 
     m_valid = true;
@@ -136,6 +181,14 @@ bool ComicEngine::isOpen() const {
 int ComicEngine::pageCount() const {
     std::lock_guard<std::mutex> lock(m_mutex);
     return m_pages.size();
+}
+
+int ComicEngine::decodedPageCount() {
+    return g_decodedPageCount.load(std::memory_order_relaxed);
+}
+
+void ComicEngine::resetDecodedPageCount() {
+    g_decodedPageCount.store(0, std::memory_order_relaxed);
 }
 
 QByteArray ComicEngine::extractEntry(const QString& name) const {
@@ -194,12 +247,12 @@ QImage ComicEngine::renderPageLocked(int page, float zoom, float dpiScale, int r
         return {};
 
     const QByteArray bytes = extractEntry(m_pages.at(page - 1));
-    QImage img = QImage::fromData(bytes);
+    QImage img = decodeComicImage(bytes);
     if (img.isNull()) {
         qWarning() << "ComicEngine: cannot decode" << m_pages.at(page - 1);
         return {};
     }
-    img = img.convertToFormat(QImage::Format_RGB888);
+    g_decodedPageCount.fetch_add(1, std::memory_order_relaxed);
 
     const float scale = zoom * dpiScale;
     if (scale != 1.0f) {
