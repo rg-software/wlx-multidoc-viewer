@@ -1028,6 +1028,9 @@ bool ViewerWidget::eventFilter(QObject* obj, QEvent* event) {
                 return true;
             case Qt::Key_PageDown: onPageDown(); return true;
             case Qt::Key_PageUp: onPageUp(); return true;
+            case Qt::Key_Space:
+                shift ? onPageUp() : onPageDown();
+                return true;
             case Qt::Key_Up:
                 m_controller->isPagedMode() ? onPrevPage() : stepVertical(-viewer_settings::kKeyboardStepPx);
                 return true;

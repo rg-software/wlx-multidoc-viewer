@@ -901,6 +901,13 @@ bool ViewerWin32::onKeyDown(WPARAM wp, bool shift) {
         pageBlockUp();
         captured = true;
         break;
+    case VK_SPACE:
+        if (shift)
+            pageBlockUp();
+        else
+            pageBlockDown();
+        captured = true;
+        break;
     case VK_UP:
         if (continuous) {
             m_scrollY -= kKeyboardStepPx;

@@ -422,6 +422,66 @@ int main() {
               pages[2] == pageBefore);
     }
 
+    // ---- issue #24: Space / Shift+Space mirror PgDn / PgUp.
+    {
+        SetFocus(vh);
+        SetForegroundWindow(host);
+        if (!viewer.controller()->isPagedMode()) {
+            PostMessageW(vh, WM_KEYDOWN, 'V', 0);
+            pump(120);
+        }
+        CHECK("precondition: paged mode for Space test", viewer.controller()->isPagedMode());
+        viewer.controller()->firstPage();
+        pump(100);
+        const int pageBefore = viewer.controller()->currentPage();
+
+        PostMessageW(vh, WM_KEYDOWN, VK_SPACE, 0);
+        pump(120);
+        CHECK("issue24 Space advances one page in paged mode",
+              viewer.controller()->currentPage() == pageBefore + 1);
+
+        sendKeys({ {VK_SHIFT, false} });
+        pump(40);
+        PostMessageW(vh, WM_KEYDOWN, VK_SPACE, 0);
+        pump(100);
+        sendKeys({ {VK_SHIFT, true} });
+        pump(80);
+        CHECK("issue24 Shift+Space returns one page in paged mode",
+              viewer.controller()->currentPage() == pageBefore);
+
+        // Edit-box focus neutrality: Space must not navigate while typing.
+        viewer.focusFind();
+        pump(100);
+        const int pageInFind = viewer.controller()->currentPage();
+        PostMessageW(vh, WM_KEYDOWN, VK_SPACE, 0);
+        pump(100);
+        CHECK("issue24 Space in find edit does not navigate",
+              viewer.controller()->currentPage() == pageInFind);
+        SetFocus(vh);
+        pump(80);
+
+        // Continuous mode: Space scrolls one block and Shift+Space returns.
+        PostMessageW(vh, WM_KEYDOWN, 'V', 0);
+        pump(120);
+        CHECK("precondition: continuous mode for Space test", !viewer.controller()->isPagedMode());
+        PostMessageW(vh, WM_KEYDOWN, VK_HOME, 0);
+        pump(100);
+        const int posTop = vPos(vh);
+        PostMessageW(vh, WM_KEYDOWN, VK_SPACE, 0);
+        pump(120);
+        const int posDown = vPos(vh);
+        CHECK("issue24 Space scrolls down one block in continuous mode",
+              posDown > posTop && posDown - posTop == viewer.controller()->pageBlockStep());
+        sendKeys({ {VK_SHIFT, false} });
+        pump(40);
+        PostMessageW(vh, WM_KEYDOWN, VK_SPACE, 0);
+        pump(120);
+        sendKeys({ {VK_SHIFT, true} });
+        pump(80);
+        CHECK("issue24 Shift+Space scrolls up one block in continuous mode",
+              vPos(vh) == posTop);
+    }
+
     {
         const char32_t crafted[] = { 0xE835, 0xEB38, 0xF77A, 0xF779,
                                      0xEF42, 0xF51F, 0xE86D };

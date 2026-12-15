@@ -44,7 +44,7 @@ A WLX lister plugin for [Total Commander](https://www.ghisler.com/) and
 
 | Key | Action |
 | ----- | -------- |
-| `Right` / `PgDn`, `Left` / `PgUp` | Next / previous page |
+| `Right` / `PgDn` / `Space`, `Left` / `PgUp` / `Shift+Space` | Next / previous page |
 | `Up` / `Down` | Scroll line-wise (continuous) |
 | `Home` / `End` | First / last page |
 | `V` | Toggle paged / continuous mode |
