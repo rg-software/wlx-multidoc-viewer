@@ -10,6 +10,12 @@ Produces (relative to the repo root, committed):
                                     wrong tag name)
   examples/epub21-unclosed.epub   - EPUB2 whose toc.ncx has a truly unclosed
                                     tag (malformed XML)
+  examples/epub21-misnested.epub  - EPUB2 whose toc.ncx misnests close tags
+                                    (<b><i>Chapter 1</b></i>)
+  examples/epub21-bad-opf.epub    - EPUB whose content.opf is malformed XML
+                                    (must still be declined after retry)
+  examples/epub21-bad-container.epub - EPUB whose container.xml lacks a
+                                    rootfile full-path (must be declined)
   examples/epub21-txt.epub        - valid EPUB + extra .txt entries
                                     (OEBPS/about.txt, OEBPS/text/list.txt,
                                      META-INF/calibre_bookmarks.txt)
@@ -149,6 +155,18 @@ NCX_BAD_TAG = NCX_GOOD.replace("<content src=", "<contentsrc=")
 # Truly malformed XML: unclosed navLabel element.
 NCX_UNCLOSED = NCX_GOOD.replace("</navLabel>", "")
 
+# Mismatched close tags inside the NCX (the SumatraPDF 0013 class).
+NCX_MISNESTED = NCX_GOOD.replace("<text>Chapter 1</text>",
+                                 "<text><b><i>Chapter 1</b></i></text>")
+
+# Malformed OPF: the spine cannot be known, so open must still decline.
+OPF_BAD = OPF_NCX.replace("<manifest>", "<manifest><")
+CONTAINER_BAD = """<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles><rootfile media-type="application/oebps-package+xml"/></rootfiles>
+</container>
+"""
+
 
 def main():
     os.makedirs(EXAMPLES, exist_ok=True)
@@ -173,6 +191,20 @@ def main():
                base_ncx + [("OEBPS/toc.ncx", NCX_BAD_TAG)])
     write_epub(os.path.join(EXAMPLES, "epub21-unclosed.epub"),
                base_ncx + [("OEBPS/toc.ncx", NCX_UNCLOSED)])
+    write_epub(os.path.join(EXAMPLES, "epub21-misnested.epub"),
+               base_ncx + [("OEBPS/toc.ncx", NCX_MISNESTED)])
+    write_epub(os.path.join(EXAMPLES, "epub21-bad-opf.epub"), [
+        ("META-INF/container.xml", CONTAINER),
+        ("OEBPS/content.opf", OPF_BAD),
+        ("OEBPS/chapter1.xhtml", CHAPTER1),
+        ("OEBPS/toc.ncx", NCX_GOOD),
+    ])
+    write_epub(os.path.join(EXAMPLES, "epub21-bad-container.epub"), [
+        ("META-INF/container.xml", CONTAINER_BAD),
+        ("OEBPS/content.opf", OPF_NCX),
+        ("OEBPS/chapter1.xhtml", CHAPTER1),
+        ("OEBPS/toc.ncx", NCX_GOOD),
+    ])
 
     write_epub(os.path.join(EXAMPLES, "epub21-txt.epub"), [
         ("META-INF/container.xml", CONTAINER),

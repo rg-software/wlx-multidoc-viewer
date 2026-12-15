@@ -43,6 +43,10 @@ public:
     bool supportsSearch() const override { return true; }
     QVector<TextMatch> searchText(int page, const QString& needle, bool matchCase) override;
 
+    // Diagnostic/test hook: true when the last open used the tolerant EPUB
+    // OPF TOC-stripping retry rather than opening in phase 1.
+    bool usedTolerantEpubRetry() const { return m_usedTolerantEpubRetry; }
+
 private:
     // Drops the open document; the shared context is never dropped (it is
     // process-lifetime). Caller must hold the shared MuPDF lock.
@@ -51,6 +55,10 @@ private:
     // Attaches m_ctx to the shared process-wide context. source is used only
     // for diagnostics. Caller must hold the shared MuPDF lock with m_ctx == nullptr.
     bool makeContext(const QString& source);
+
+    // Buffer-open body shared by openBuffer() and the EPUB tolerant-open retry.
+    // Caller must hold the shared MuPDF lock.
+    bool openBufferLocked(const QByteArray& data, const QString& magic);
 
     // Shared post-open tail: reflow layout, theming, and the final page
     // count. suffix is the lower-cased extension of the source name (drives
@@ -75,6 +83,7 @@ private:
     fz_context* m_ctx = nullptr;
     fz_document* m_doc = nullptr;
     int m_pageCount = 0;
+    bool m_usedTolerantEpubRetry = false;
 
     // True for reflowable documents (EPUB/MOBI/FB2/HTML): their bodies are
     // themed through the user stylesheet, not the per-page duotone.

@@ -5,19 +5,25 @@
 // Probes the three sub-reports without needing Total Commander:
 //   1. links: epub21-links.epub exposes internal text<->notes links;
 //      epub21-fb2notes.fb2 exposes its l:href endnote link.
-//   2. strictness: epub21-bad-ncx.epub (reporter's <contentsrc=/> typo) and
-//      epub21-unclosed.epub (truly unclosed tag) report open() success,
-//      page count, and outline size.
+//   2. strictness: epub21-bad-ncx.epub (reporter's <contentsrc=/> typo),
+//      epub21-unclosed.epub (truly unclosed tag), and epub21-misnested.epub
+//      (mismatched close tags) open with nonzero page count via the tolerant
+//      OPF TOC-stripping retry; malformed OPF/container control fixtures still
+//      decline.
 //   3. stray .txt: epub21-txt.epub (extra about.txt/list.txt/
 //      calibre_bookmarks.txt, unlisted in the manifest) reports open()
 //      success and page count.
-// PASS when the probe completes; individual expectations are informational
-// [ok]/[FAIL] lines so the current (pre-fix) behavior is recorded.
+// Plus a unit-level round-trip check of the OPF TOC-stripping archive repair.
 
+#include "epubrepair.h"
 #include "mupdfengine.h"
 #include "viewercontroller.h"
 
+#include <archive.h>
+#include <archive_entry.h>
 #include <QCoreApplication>
+#include <QFile>
+#include <QMap>
 #include <QVector>
 
 #include <cstdio>
@@ -46,19 +52,22 @@ void dumpLinks(MuPdfEngine& engine, int pages) {
     }
 }
 
-void probeBook(const QString& path, bool dumpAllLinks, bool requireOpen = true) {
+void probeBook(const QString& path, bool dumpAllLinks,
+               bool expectOpen = true, bool expectRetry = false) {
     MuPdfEngine engine;
     const bool opened = engine.open(path);
     std::printf("OPEN %s: %s\n", qUtf8Printable(path), opened ? "yes" : "NO");
-    if (!opened) {
-        // Strictness probes (bad NCX) are informational until the tolerant
-        // NCX open lands; everything else must open.
-        if (requireOpen)
-            check(false, "book opens");
-        else
-            std::printf("  [info] book refused (strict NCX handling)\n");
+    if (!expectOpen) {
+        check(!opened, "malformed container/OPF control is declined");
         return;
     }
+    if (!opened) {
+        check(false, "book opens");
+        return;
+    }
+    check(engine.usedTolerantEpubRetry() == expectRetry,
+          expectRetry ? "opened via tolerant TOC-strip retry"
+                      : "opened via phase 1 only (no retry)");
     const int pages = engine.pageCount();
     std::printf("  pages=%d\n", pages);
     check(pages > 0, "page count nonzero");
@@ -67,6 +76,118 @@ void probeBook(const QString& path, bool dumpAllLinks, bool requireOpen = true) 
     if (dumpAllLinks)
         dumpLinks(engine, pages);
     engine.close();
+}
+
+static bool loadFixture(const QString& path, QByteArray* out) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+    *out = file.readAll();
+    return true;
+}
+
+static bool readZipMap(const QByteArray& bytes, QMap<QByteArray, QByteArray>* out) {
+    out->clear();
+    struct archive* ar = ::archive_read_new();
+    if (!ar)
+        return false;
+    ::archive_read_support_format_zip(ar);
+    if (::archive_read_open_memory(ar, bytes.constData(),
+                                   static_cast<size_t>(bytes.size())) != ARCHIVE_OK) {
+        ::archive_read_free(ar);
+        return false;
+    }
+    struct archive_entry* ae = nullptr;
+    bool ok = true;
+    for (;;) {
+        int r = ::archive_read_next_header(ar, &ae);
+        if (r == ARCHIVE_EOF)
+            break;
+        if (r != ARCHIVE_OK && r != ARCHIVE_WARN) {
+            ok = false;
+            break;
+        }
+        const char* pn = ::archive_entry_pathname_utf8(ae);
+        if (!pn)
+            pn = ::archive_entry_pathname(ae);
+        if (!pn || ::archive_entry_filetype(ae) == AE_IFDIR) {
+            ::archive_read_data_skip(ar);
+            continue;
+        }
+        QByteArray data;
+        const void* block = nullptr;
+        size_t size = 0;
+        la_int64_t offset = 0;
+        while (true) {
+            r = ::archive_read_data_block(ar, &block, &size, &offset);
+            if (r == ARCHIVE_EOF)
+                break;
+            if (r < ARCHIVE_OK) {
+                ok = false;
+                break;
+            }
+            data.append(static_cast<const char*>(block), static_cast<int>(size));
+        }
+        if (!ok)
+            break;
+        out->insert(QByteArray(pn), data);
+    }
+    ::archive_read_close(ar);
+    ::archive_read_free(ar);
+    return ok;
+}
+
+static void tolerantRepairUnitCheck(const QString& dir) {
+    // A valid EPUB without TOC references must survive the rebuild
+    // byte-identically entry for entry.
+    {
+        QByteArray input;
+        check(loadFixture(dir + "/sample.epub", &input), "load sample.epub");
+        QMap<QByteArray, QByteArray> before;
+        QMap<QByteArray, QByteArray> after;
+        check(readZipMap(input, &before), "read sample.epub entries");
+        QByteArray rebuilt;
+        check(stripEpubTocFromArchive(input, &rebuilt), "rebuild sample.epub");
+        check(readZipMap(rebuilt, &after), "read rebuilt sample.epub entries");
+        check(before == after, "valid EPUB entries survive surgery byte-identical");
+    }
+
+    // A valid EPUB3 nav reference is stripped from the OPF only; all other
+    // entries stay byte-identical.
+    {
+        QByteArray input;
+        check(loadFixture(dir + "/epub21-links.epub", &input), "load epub21-links.epub");
+        QMap<QByteArray, QByteArray> before;
+        QMap<QByteArray, QByteArray> after;
+        check(readZipMap(input, &before), "read epub21-links.epub entries");
+        QByteArray rebuilt;
+        check(stripEpubTocFromArchive(input, &rebuilt), "rebuild EPUB3 nav archive");
+        check(readZipMap(rebuilt, &after), "read rebuilt EPUB3 nav entries");
+        bool otherSame = before.size() == after.size();
+        for (auto it = before.cbegin(); it != before.cend(); ++it) {
+            if (it.key() == "OEBPS/content.opf")
+                continue;
+            if (!after.contains(it.key()) || after.value(it.key()) != it.value())
+                otherSame = false;
+        }
+        check(otherSame, "non-OPF entries byte-identical after nav strip");
+        const QByteArray opf = after.value("OEBPS/content.opf");
+        check(opf != before.value("OEBPS/content.opf") &&
+                  !opf.contains("properties=\"nav\""),
+              "OPF nav reference stripped");
+    }
+
+    // An EPUB2 spine toc attribute is stripped from the OPF.
+    {
+        QByteArray input;
+        check(loadFixture(dir + "/epub21-bad-ncx.epub", &input), "load epub21-bad-ncx.epub");
+        QByteArray rebuilt;
+        check(stripEpubTocFromArchive(input, &rebuilt), "rebuild EPUB2 NCX archive");
+        QMap<QByteArray, QByteArray> after;
+        check(readZipMap(rebuilt, &after), "read rebuilt EPUB2 NCX entries");
+        const QByteArray opf = after.value("OEBPS/content.opf");
+        check(!opf.contains("toc=\"ncx\""), "OPF spine toc attribute stripped");
+    }
 }
 
 } // namespace
@@ -138,13 +259,19 @@ int main(int argc, char** argv) {
     }
     const QString dir = QString::fromLocal8Bit(argv[1]);
 
+    std::printf("== 0. tolerant repair unit ==\n");
+    tolerantRepairUnitCheck(dir);
+
     std::printf("== 1. links ==\n");
     probeBook(dir + "/epub21-links.epub", true);
     probeBook(dir + "/epub21-fb2notes.fb2", true);
 
     std::printf("== 2. strictness ==\n");
-    probeBook(dir + "/epub21-bad-ncx.epub", false, false);
-    probeBook(dir + "/epub21-unclosed.epub", false, false);
+    probeBook(dir + "/epub21-bad-ncx.epub", false, true, true);
+    probeBook(dir + "/epub21-unclosed.epub", false, true, true);
+    probeBook(dir + "/epub21-misnested.epub", false, true, true);
+    probeBook(dir + "/epub21-bad-opf.epub", false, false);
+    probeBook(dir + "/epub21-bad-container.epub", false, false);
 
     std::printf("== 3. stray txt ==\n");
     probeBook(dir + "/epub21-txt.epub", false);

@@ -640,6 +640,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}
+        LibArchive::LibArchive
     )
 
     # Headless reflowable page-count/sidebar harness: verifies the page count
@@ -656,6 +657,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}
+        LibArchive::LibArchive
     )
 
     # Headless phrase-search harness (fix-reflow-phrase-search): multi-word
@@ -672,6 +674,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}
+        LibArchive::LibArchive
     )
 
     # Headless issue-#21 EPUB repro harness: links / strictness / stray .txt.

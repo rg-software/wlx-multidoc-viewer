@@ -1,12 +1,17 @@
 #include "mupdfengine.h"
 #include "documenttheme.h"
+#include "epubrepair.h"
 
 #include <mupdf/pdf.h>
+#include <archive.h>
+#include <archive_entry.h>
 #include <QImage>
 #include <QTransform>
 #include <QFile>
 #include <QFileInfo>
 #include <QDebug>
+#include <QRegularExpression>
+#include <QStringList>
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -51,9 +56,11 @@ fz_stext_page* newStextPage(fz_context* ctx, fz_page* page) {
 #ifdef MUPDF_HAVE_FZ_ERROR_FORMAT
 constexpr int kErrorFormat = FZ_ERROR_FORMAT;
 constexpr int kErrorSystem = FZ_ERROR_SYSTEM;
+constexpr int kErrorSyntax = FZ_ERROR_SYNTAX;
 #else
 constexpr int kErrorFormat = FZ_ERROR_SYNTAX;   // 1.23: format errors use SYNTAX
 constexpr int kErrorSystem = FZ_ERROR_MEMORY;   // 1.23: fatal/OOM uses MEMORY
+constexpr int kErrorSyntax = FZ_ERROR_SYNTAX;
 #endif
 
 // One page-space rect carrying its reading-order line index (for spacing).
@@ -63,7 +70,274 @@ struct SearchGlyph {
     int line = 0;
 };
 
+// --------------------------------------------------------------- EPUB repair
+
+struct EpubEntry {
+    QByteArray name;
+    QByteArray data;
+    unsigned int filetype = AE_IFREG;
+    unsigned int mode = 0;
+    qint64 mtime = 0;
+    long mtimeNsec = 0;
+};
+
+bool readEpubEntries(const QByteArray& input, std::vector<EpubEntry>* entries) {
+    if (input.isEmpty())
+        return false;
+    struct archive* ar = ::archive_read_new();
+    if (!ar)
+        return false;
+    ::archive_read_support_format_zip(ar);
+    if (::archive_read_open_memory(ar, input.constData(),
+                                   static_cast<size_t>(input.size())) != ARCHIVE_OK) {
+        qWarning() << "EPUB repair: cannot read zip archive:"
+                   << ::archive_error_string(ar);
+        ::archive_read_free(ar);
+        return false;
+    }
+
+    bool ok = true;
+    struct archive_entry* ae = nullptr;
+    for (;;) {
+        int r = ::archive_read_next_header(ar, &ae);
+        if (r == ARCHIVE_EOF)
+            break;
+        if (r != ARCHIVE_OK && r != ARCHIVE_WARN) {
+            ok = false;
+            break;
+        }
+        const char* pn = ::archive_entry_pathname_utf8(ae);
+        if (!pn)
+            pn = ::archive_entry_pathname(ae);
+        if (!pn || !*pn) {
+            ::archive_read_data_skip(ar);
+            continue;
+        }
+        EpubEntry e;
+        e.name = QByteArray(pn);
+        e.filetype = static_cast<unsigned int>(::archive_entry_filetype(ae));
+        if (e.filetype == 0)
+            e.filetype = AE_IFREG;
+        e.mode = static_cast<unsigned int>(::archive_entry_mode(ae));
+        e.mtime = static_cast<qint64>(::archive_entry_mtime(ae));
+        e.mtimeNsec = ::archive_entry_mtime_nsec(ae);
+        if (e.filetype != AE_IFDIR) {
+            const void* block = nullptr;
+            size_t size = 0;
+            la_int64_t offset = 0;
+            for (;;) {
+                r = ::archive_read_data_block(ar, &block, &size, &offset);
+                if (r == ARCHIVE_EOF)
+                    break;
+                if (r < ARCHIVE_OK) {
+                    ok = false;
+                    break;
+                }
+                if (size > 0)
+                    e.data.append(static_cast<const char*>(block),
+                                  static_cast<qsizetype>(size));
+            }
+            if (!ok)
+                break;
+        }
+        entries->push_back(std::move(e));
+    }
+    ::archive_read_close(ar);
+    ::archive_read_free(ar);
+    return ok && !entries->empty();
+}
+
+int epubZipOpenCb(struct archive*, void*) {
+    return ARCHIVE_OK;
+}
+
+la_ssize_t epubZipWriteCb(struct archive*, void* client, const void* buffer,
+                          size_t length) {
+    auto* out = static_cast<QByteArray*>(client);
+    out->append(static_cast<const char*>(buffer), static_cast<qsizetype>(length));
+    return static_cast<la_ssize_t>(length);
+}
+
+int epubZipCloseCb(struct archive*, void*) {
+    return ARCHIVE_OK;
+}
+
+bool writeEpubEntries(const std::vector<EpubEntry>& entries, QByteArray* output) {
+    output->clear();
+    struct archive* aw = ::archive_write_new();
+    if (!aw)
+        return false;
+    bool ok = ::archive_write_set_format_zip(aw) == ARCHIVE_OK;
+    // Options must be set before the archive enters the open/header state.
+    if (ok && ::archive_write_set_format_option(aw, "zip", "compression",
+                                                "deflate") < ARCHIVE_WARN)
+        ok = false;
+    if (ok && ::archive_write_open(aw, output, epubZipOpenCb, epubZipWriteCb,
+                                   epubZipCloseCb) != ARCHIVE_OK)
+        ok = false;
+    if (!ok)
+        qWarning() << "EPUB repair: cannot open zip writer:"
+                   << ::archive_error_string(aw);
+
+    for (size_t i = 0; ok && i < entries.size(); ++i) {
+        const EpubEntry& fe = entries[i];
+        const bool isDir = (fe.filetype == AE_IFDIR);
+        struct archive_entry* ae = ::archive_entry_new();
+        if (!ae) {
+            ok = false;
+            break;
+        }
+        ::archive_entry_set_pathname_utf8(ae, fe.name.constData());
+        ::archive_entry_set_filetype(ae, isDir ? AE_IFDIR : AE_IFREG);
+        if (fe.mode)
+            ::archive_entry_set_perm(ae, fe.mode & 07777);
+        ::archive_entry_set_mtime(ae, static_cast<time_t>(fe.mtime), fe.mtimeNsec);
+        ::archive_entry_set_size(
+            ae, isDir ? 0 : static_cast<la_int64_t>(fe.data.size()));
+        if (::archive_write_header(aw, ae) != ARCHIVE_OK) {
+            ok = false;
+            ::archive_entry_free(ae);
+            break;
+        }
+        if (!isDir && !fe.data.isEmpty()) {
+            const la_ssize_t written = ::archive_write_data(
+                aw, fe.data.constData(), static_cast<size_t>(fe.data.size()));
+            if (written < 0 ||
+                static_cast<la_int64_t>(written) !=
+                    static_cast<la_int64_t>(fe.data.size()))
+                ok = false;
+        }
+        ::archive_entry_free(ae);
+    }
+
+    if (!ok)
+        qWarning() << "EPUB repair: failed writing zip archive:"
+                   << ::archive_error_string(aw);
+    int closeResult = ARCHIVE_OK;
+    if (ok)
+        closeResult = ::archive_write_close(aw);
+    ::archive_write_free(aw);
+    if (closeResult != ARCHIVE_OK)
+        ok = false;
+    if (!ok)
+        output->clear();
+    return ok;
+}
+
+QByteArray epubOpfPath(const std::vector<EpubEntry>& entries) {
+    for (const EpubEntry& e : entries) {
+        if (e.name.compare("META-INF/container.xml", Qt::CaseInsensitive) != 0)
+            continue;
+        const QString xml = QString::fromUtf8(e.data);
+        const QRegularExpression re(QStringLiteral(
+            "<rootfile\\b[^>]*\\bfull-path\\s*=\\s*(\"[^\"]*\"|'[^']*')"));
+        const QRegularExpressionMatch match = re.match(xml);
+        if (!match.hasMatch())
+            return {};
+        QString path = match.captured(1);
+        if (path.size() >= 2 &&
+            (path.startsWith(QLatin1Char('"')) || path.startsWith(QLatin1Char('\''))))
+            path = path.mid(1, path.size() - 2);
+        path = path.trimmed();
+        path.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+        while (path.startsWith(QLatin1Char('/')))
+            path.remove(0, 1);
+        return path.toUtf8();
+    }
+    return {};
+}
+
+bool stripEpubTocRefsFromOpf(QByteArray* opfBytes) {
+    if (!opfBytes)
+        return false;
+    const QString original = QString::fromUtf8(*opfBytes);
+    QString xml = original;
+    bool changed = false;
+
+    const QRegularExpression spineRe(QStringLiteral("<spine\\b[^>]*>"));
+    const QRegularExpression tocAttrRe(
+        QStringLiteral("\\s+toc\\s*=\\s*(\"[^\"]*\"|'[^']*')"));
+    QString rebuilt;
+    qsizetype last = 0;
+    auto spineIt = spineRe.globalMatch(xml);
+    while (spineIt.hasNext()) {
+        const QRegularExpressionMatch m = spineIt.next();
+        rebuilt += xml.mid(last, m.capturedStart() - last);
+        const QString tag = m.captured(0);
+        QString stripped = tag;
+        stripped.remove(tocAttrRe);
+        if (stripped != tag)
+            changed = true;
+        rebuilt += stripped;
+        last = m.capturedEnd();
+    }
+    rebuilt += xml.mid(last);
+    xml = rebuilt;
+
+    const QRegularExpression itemRe(QStringLiteral("<item\\b[^>]*>"));
+    const QRegularExpression propsRe(QStringLiteral(
+        "(\\s+)properties\\s*=\\s*(\"([^\"]*)\"|'([^']*)')"));
+    rebuilt.clear();
+    last = 0;
+    auto itemIt = itemRe.globalMatch(xml);
+    while (itemIt.hasNext()) {
+        const QRegularExpressionMatch m = itemIt.next();
+        rebuilt += xml.mid(last, m.capturedStart() - last);
+        QString tag = m.captured(0);
+        const QRegularExpressionMatch pm = propsRe.match(tag);
+        if (pm.hasMatch()) {
+            const QString quoted = pm.captured(2);
+            const QChar quote = quoted.isEmpty() ? QLatin1Char('"') : quoted.at(0);
+            const QString value = (quote == QLatin1Char('"')) ? pm.captured(3)
+                                                               : pm.captured(4);
+            QStringList tokens = value.split(QRegularExpression(QStringLiteral("\\s+")),
+                                             Qt::SkipEmptyParts);
+            if (tokens.contains(QStringLiteral("nav"))) {
+                tokens.removeAll(QStringLiteral("nav"));
+                QString replacement;
+                if (!tokens.isEmpty()) {
+                    replacement = pm.captured(1) + QStringLiteral("properties=") +
+                                  quote + tokens.join(QLatin1Char(' ')) + quote;
+                }
+                tag.replace(pm.capturedStart(0), pm.capturedLength(0), replacement);
+                changed = true;
+            }
+        }
+        rebuilt += tag;
+        last = m.capturedEnd();
+    }
+    rebuilt += xml.mid(last);
+
+    if (!changed)
+        return false;
+    *opfBytes = rebuilt.toUtf8();
+    return true;
+}
+
 } // namespace
+
+bool stripEpubTocFromArchive(const QByteArray& input, QByteArray* output) {
+    if (!output)
+        return false;
+    output->clear();
+    std::vector<EpubEntry> entries;
+    if (!readEpubEntries(input, &entries))
+        return false;
+    const QByteArray opfPath = epubOpfPath(entries);
+    if (opfPath.isEmpty())
+        return false;
+    bool found = false;
+    for (EpubEntry& e : entries) {
+        if (e.name == opfPath) {
+            found = true;
+            stripEpubTocRefsFromOpf(&e.data);
+            break;
+        }
+    }
+    if (!found)
+        return false;
+    return writeEpubEntries(entries, output);
+}
 
 MuPdfEngine::MuPdfEngine() = default;
 
@@ -75,6 +349,7 @@ bool MuPdfEngine::open(const QString& path) {
     std::lock_guard<std::mutex> lock(sharedMuPdfMutex());
 
     dropDocument();
+    m_usedTolerantEpubRetry = false;
 
     if (!QFile::exists(path)) {
         qWarning() << "MuPdfEngine: file does not exist:" << path;
@@ -91,6 +366,7 @@ bool MuPdfEngine::open(const QString& path) {
     const bool isMobi = (suffix == "mobi" || suffix == "prc");
 
     fz_stream* stm = nullptr;
+    int failure = 0;
     fz_try(m_ctx) {
 #ifdef _WIN32
         stm = fz_open_file_w(m_ctx, reinterpret_cast<const wchar_t*>(path.utf16()));
@@ -115,9 +391,37 @@ bool MuPdfEngine::open(const QString& path) {
             fz_drop_stream(m_ctx, stm);
     }
     fz_catch(m_ctx) {
+        failure = fz_caught(m_ctx);
         qWarning() << "MuPdfEngine: fz_open_document failed for" << path;
         dropDocument();
-        return false;
+    }
+
+    if (failure != 0) {
+        // Phase 2 for EPUB: MuPDF's strict XML parser rejects the whole book
+        // when its TOC (NCX/nav) is malformed (throwing FZ_ERROR_SYNTAX from
+        // fz_parse_xml; older MuPDF maps it to the legacy format code). On a
+        // format/syntax error, retry with an in-memory copy whose OPF TOC
+        // references are stripped, so spine content opens with an empty or
+        // partial outline instead of failing.
+        if (suffix != QLatin1String("epub") ||
+            (failure != kErrorFormat && failure != kErrorSyntax))
+            return false;
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            qWarning() << "MuPdfEngine: cannot reread EPUB for tolerant retry:" << path;
+            return false;
+        }
+        const QByteArray original = file.readAll();
+        file.close();
+        QByteArray stripped;
+        if (!stripEpubTocFromArchive(original, &stripped)) {
+            qWarning() << "MuPdfEngine: EPUB TOC-stripping retry not applicable for" << path;
+            return false;
+        }
+        const bool retried = openBufferLocked(stripped, QStringLiteral("book.epub"));
+        if (retried)
+            m_usedTolerantEpubRetry = true;
+        return retried;
     }
 
     return finishOpen(path, suffix);
@@ -125,7 +429,10 @@ bool MuPdfEngine::open(const QString& path) {
 
 bool MuPdfEngine::openBuffer(const QByteArray& data, const QString& magic) {
     std::lock_guard<std::mutex> lock(sharedMuPdfMutex());
+    return openBufferLocked(data, magic);
+}
 
+bool MuPdfEngine::openBufferLocked(const QByteArray& data, const QString& magic) {
     dropDocument();
 
     if (data.isEmpty()) {
@@ -369,6 +676,7 @@ void MuPdfEngine::dropDocument() {
     // The context is process-lifetime and shared: detach, never drop.
     m_ctx = nullptr;
     m_pageCount = 0;
+    m_usedTolerantEpubRetry = false;
     m_bodyHasCover = false;
     m_coverImage = QImage();
 }

@@ -42,7 +42,7 @@ Mismatched close tags inside the table of contents (EPUB2 NCX or EPUB3 nav) SHAL
 
 ### Requirement: Identical open behavior on Windows and Linux
 
-The open-success contract above SHALL hold identically on Windows (patched overlay MuPDF) and Linux (distro MuPDF with an engine-level fallback): a file that opens on one platform SHALL open on the other with the same page count for the same reflow settings.
+The open-success contract above SHALL hold identically on Windows and Linux through the shared engine-level fallback (no MuPDF port patch): a file that opens on one platform SHALL open on the other with the same page count for the same reflow settings.
 
 #### Scenario: Malformed-TOC book opens on both platforms
 - **WHEN** the user opens the same malformed-TOC EPUB on Windows and on Linux

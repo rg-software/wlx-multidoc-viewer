@@ -23,10 +23,12 @@ records the refusal. No `epub-format` spec existed.
 
 ### D1: Two-phase open with TOC-stripping retry (primary mechanism)
 
-`MuPdfEngine::open` for EPUB keeps the plain open as phase 1. Only on
-`FZ_ERROR_FORMAT`, phase 2 rebuilds the archive in memory with the TOC
-references stripped from the OPF (remove the spine `toc` attribute and the
-`properties="nav"` manifest item) and retries via the existing `openBuffer`
+`MuPdfEngine::open` for EPUB keeps the plain open as phase 1. Only on an EPUB
+format/syntax error (`FZ_ERROR_FORMAT` or `FZ_ERROR_SYNTAX`, because MuPDF's
+strict `fz_parse_xml` throws the syntax code for malformed XML), phase 2
+rebuilds the archive in memory with the TOC references stripped from the OPF
+(remove the spine `toc` attribute and remove the `nav` token from the
+`properties` manifest attribute) and retries via the existing buffer-open
 `.epub` path. Rationale: one shared code path delivers the spec on both
 platforms with no vcpkg rebuild; the retry runs only after a failure, so a
 book that opens today never takes the new path (zero regression surface
