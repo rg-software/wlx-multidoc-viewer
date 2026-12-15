@@ -56,14 +56,36 @@ bool ComicEngine::open(const QString& path) {
         ::archive_read_open_filename(ar, QFile::encodeName(path).constData(), 0);
 #endif
     if (r != ARCHIVE_OK) {
+        const char* err = ::archive_error_string(ar);
         qWarning() << "ComicEngine: cannot open" << path << "-"
-                   << ::archive_error_string(ar);
+                   << (err ? err : "unknown error")
+                   << "(errno" << ::archive_errno(ar) << ")";
         ::archive_read_free(ar);
         return false;
     }
 
+    bool readable = false;
     struct archive_entry* entry = nullptr;
-    while (::archive_read_next_header(ar, &entry) == ARCHIVE_OK) {
+    for (;;) {
+        r = ::archive_read_next_header(ar, &entry);
+        if (r == ARCHIVE_EOF) {
+            readable = true;
+            break;
+        }
+        if (r < ARCHIVE_WARN) {
+            // ARCHIVE_FAILED/ARCHIVE_FATAL: decline the whole archive instead
+            // of showing a partial page list (e.g. RAR4 solid stream error).
+            const char* err = ::archive_error_string(ar);
+            qWarning() << "ComicEngine: archive enumeration failed for" << path
+                       << "-" << (err ? err : "unknown error")
+                       << "(errno" << ::archive_errno(ar) << ")";
+            break;
+        }
+        if (r == ARCHIVE_WARN) {
+            const char* warn = ::archive_error_string(ar);
+            qWarning() << "ComicEngine: archive warning for" << path << "-"
+                       << (warn ? warn : "unknown warning");
+        }
         if (::archive_entry_filetype(entry) == AE_IFDIR) {
             ::archive_read_data_skip(ar);
             continue;
@@ -75,8 +97,12 @@ bool ComicEngine::open(const QString& path) {
             m_pages.append(QString::fromUtf8(pn));
         ::archive_read_data_skip(ar);
     }
-    const bool readable = true; // header walk completed without fatal error
     ::archive_read_free(ar);
+
+    if (!readable) {
+        dropArchive();
+        return false;
+    }
 
     if (m_pages.size() > 1) {
         std::sort(m_pages.begin(), m_pages.end(),
@@ -85,7 +111,7 @@ bool ComicEngine::open(const QString& path) {
                   });
     }
 
-    m_valid = readable;
+    m_valid = true;
     qDebug() << "ComicEngine:" << m_pages.size() << "image pages for" << path;
     return true;
 }

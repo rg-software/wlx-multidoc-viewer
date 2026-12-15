@@ -819,4 +819,29 @@ if(WLX_BUILD_HARNESS AND WIN32)
         Qt6::Core
         Qt6::Gui
     )
+
+    # Headless comic archive fatal-enumeration harness: verifies a corrupt
+    # archive that fails mid-header-walk is declined (zero pages) instead of
+    # opening as a partial one-page comic, while a valid CBZ keeps its pages.
+    add_executable(harness-comic-errors
+        tests/harness_comic_errors.cpp
+        src/formatdispatcher.cpp
+        src/fb2zipengine.cpp
+        src/mupdfengine.cpp
+        src/djvuengine.cpp
+        src/chmengine.cpp
+        src/comicengine.cpp
+        src/naturalsort.cpp
+        src/imageengine.cpp
+        src/pluginconfig.cpp
+    )
+    target_include_directories(harness-comic-errors PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(harness-comic-errors
+        Qt6::Core
+        Qt6::Gui
+        ${MUPDF_TARGET}
+        ${DJVU_TARGET}
+        LibArchive::LibArchive
+        chmlib::chmlib
+    )
 endif()
