@@ -21,14 +21,24 @@ set "ROOT=%~dp0"
 cd /d "%ROOT%"
 
 REM --- 1. Locate MSVC and initialize the x64 host environment --------
+REM Use -all because a fresh VS update can briefly mark the instance
+REM incomplete; CMake still needs the explicit path+version to use it.
 set "vsWhere=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
-for /f "usebackq delims=" %%p in (`"%vsWhere%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSSetup=%%p"
+set "VSSetup="
+set "VSVersion="
+for /f "usebackq delims=" %%p in (`"%vsWhere%" -all -products * -version 18 -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSSetup=%%p"
+for /f "usebackq delims=" %%v in (`"%vsWhere%" -all -products * -version 18 -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion`) do set "VSVersion=%%v"
 if not defined VSSetup (
     echo [ERROR] Visual Studio 2026 with C++ tools not found.
     exit /b 1
 )
 call "%VSSetup%\VC\Auxiliary\Build\vcvarsall.bat" x64 >nul
 if errorlevel 1 ( echo [ERROR] vcvarsall.bat failed.& exit /b 1 )
+
+REM CMake's VS generator needs the build number when the VS Installer does
+REM not report the instance as complete (e.g. right after a VS update).
+set "GEN_INSTANCE=%VSSetup:\=/%"
+if defined VSVersion set "GEN_INSTANCE=%GEN_INSTANCE%,version=%VSVersion%"
 
 REM --- 2. Tell vcpkg which Visual Studio to use (avoids re-detection) ---
 set "VCPKG_VISUAL_STUDIO_PATH=%VSSetup%"
@@ -40,10 +50,11 @@ tasklist /FI "IMAGENAME eq vcpkg.exe" 2>nul | find /i "vcpkg.exe" >nul && (
 )
 
 REM --- 4. Configure + build the x64 and x86 static releases ----------
-cmake --preset windows-x64-release || ( echo [ERROR] configure x64 failed& exit /b 1 )
+REM --fresh discards any cache left by an older VS toolset/instance update.
+cmake --preset windows-x64-release --fresh "-DCMAKE_GENERATOR_INSTANCE=%GEN_INSTANCE%" || ( echo [ERROR] configure x64 failed& exit /b 1 )
 cmake --build --preset windows-release  || ( echo [ERROR] build x64 failed& exit /b 1 )
 
-cmake --preset windows-x86-release || ( echo [ERROR] configure x86 failed& exit /b 1 )
+cmake --preset windows-x86-release --fresh "-DCMAKE_GENERATOR_INSTANCE=%GEN_INSTANCE%" || ( echo [ERROR] configure x86 failed& exit /b 1 )
 cmake --build --preset windows-x86-release || ( echo [ERROR] build x86 failed& exit /b 1 )
 
 REM --- Package both into dist\release (outside the build tree); the wlx
