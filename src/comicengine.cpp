@@ -41,6 +41,9 @@ QSize probeEntryPrefix(struct archive* ar) {
             kProbePrefixBytes - prefix.size(),
             static_cast<qsizetype>(size));
         prefix.append(static_cast<const char*>(block), take);
+        const QSize dims = probeComicImageSize(prefix);
+        if (dims.isValid() && !dims.isEmpty())
+            return dims;
         if (take < static_cast<qsizetype>(size))
             break;
     }

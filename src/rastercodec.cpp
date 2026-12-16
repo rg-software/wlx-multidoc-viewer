@@ -92,6 +92,101 @@ QImage applyAvifTransforms(QImage image, const avifImage* source) {
     return image;
 }
 
+uint32_t be32At(const QByteArray& bytes, size_t offset) {
+    return (static_cast<uint32_t>(static_cast<unsigned char>(bytes.at(offset))) << 24) |
+           (static_cast<uint32_t>(static_cast<unsigned char>(bytes.at(offset + 1))) << 16) |
+           (static_cast<uint32_t>(static_cast<unsigned char>(bytes.at(offset + 2))) << 8) |
+           static_cast<uint32_t>(static_cast<unsigned char>(bytes.at(offset + 3)));
+}
+
+bool nextBox(const QByteArray& bytes, size_t* pos, size_t limit,
+             QByteArray* type, size_t* payload, size_t* boxEnd) {
+    if (*pos + 8 > limit)
+        return false;
+    uint64_t size = be32At(bytes, *pos);
+    size_t header = 8;
+    if (size == 1) {
+        if (*pos + 16 > limit)
+            return false;
+        size = (static_cast<uint64_t>(be32At(bytes, *pos + 8)) << 32) |
+               be32At(bytes, *pos + 12);
+        header = 16;
+    } else if (size == 0) {
+        size = limit - *pos;
+    }
+    if (size < header || size > limit - *pos)
+        return false;
+    *type = bytes.mid(static_cast<int>(*pos + 4), 4);
+    *payload = *pos + header;
+    *boxEnd = static_cast<size_t>(*pos + size);
+    *pos = *boxEnd;
+    return true;
+}
+
+bool findChildBox(const QByteArray& bytes, size_t start, size_t end,
+                  const char* wanted, size_t* payload, size_t* boxEnd) {
+    size_t pos = start;
+    QByteArray type;
+    while (pos < end) {
+        if (!nextBox(bytes, &pos, end, &type, payload, boxEnd))
+            return false;
+        if (type == wanted)
+            return true;
+    }
+    return false;
+}
+
+// Lightweight ISO-BMFF header probe so a bounded archive prefix can yield
+// AVIF dimensions without libavif needing the complete file buffer.
+QSize avifSizeFromHeader(const QByteArray& bytes) {
+    if (!isAvifBytes(bytes))
+        return {};
+    size_t pos = 0;
+    const size_t limit = static_cast<size_t>(bytes.size());
+    QByteArray type;
+    size_t payload = 0;
+    size_t end = 0;
+    size_t metaPayload = 0;
+    size_t metaEnd = 0;
+    bool haveMeta = false;
+    while (pos < limit) {
+        if (!nextBox(bytes, &pos, limit, &type, &payload, &end))
+            break;
+        if (type == "meta") {
+            metaPayload = payload + 4; // FullBox version/flags
+            metaEnd = end;
+            haveMeta = metaPayload <= metaEnd;
+            break;
+        }
+    }
+    if (!haveMeta)
+        return {};
+    size_t iprpPayload = 0, iprpEnd = 0;
+    if (!findChildBox(bytes, metaPayload, metaEnd, "iprp", &iprpPayload, &iprpEnd))
+        return {};
+    size_t ipcoPayload = 0, ipcoEnd = 0;
+    if (!findChildBox(bytes, iprpPayload, iprpEnd, "ipco", &ipcoPayload, &ipcoEnd))
+        return {};
+    size_t childPos = ipcoPayload;
+    int width = 0, height = 0;
+    int rotation = 0;
+    while (childPos < ipcoEnd) {
+        if (!nextBox(bytes, &childPos, ipcoEnd, &type, &payload, &end))
+            break;
+        if (type == "ispe" && payload + 12 <= end) {
+            width = static_cast<int>(be32At(bytes, payload + 4));
+            height = static_cast<int>(be32At(bytes, payload + 8));
+        } else if (type == "irot" && payload + 1 <= end) {
+            rotation = static_cast<unsigned char>(bytes.at(static_cast<int>(payload))) & 3;
+        }
+    }
+    if (width <= 0 || height <= 0)
+        return {};
+    if ((rotation & 1) != 0)
+        std::swap(width, height);
+    return QSize(width, height);
+}
+
 avifDecoder* parseAvif(const QByteArray& bytes) {
     if (!isAvifBytes(bytes))
         return nullptr;
@@ -134,6 +229,9 @@ QSize webpImageSize(const QByteArray& bytes) {
 }
 
 QSize avifImageSize(const QByteArray& bytes) {
+    const QSize headerSize = avifSizeFromHeader(bytes);
+    if (headerSize.isValid() && !headerSize.isEmpty())
+        return headerSize;
     avifDecoder* decoder = parseAvif(bytes);
     if (!decoder)
         return {};

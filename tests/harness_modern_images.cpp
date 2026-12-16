@@ -45,6 +45,12 @@ bool decodeFixture(const QString& path, bool webp, QSize expected) {
     check(webp ? isWebpBytes(bytes) : isAvifBytes(bytes), "format signature detected");
     const QSize size = webp ? webpImageSize(bytes) : avifImageSize(bytes);
     check(size == expected, "header dimensions match");
+    if (!webp && path.endsWith(QLatin1String("modern-still.avif"))) {
+        // Bounded archive probes hand only a prefix to the size check; AVIF
+        // header dimensions must be available without the full file.
+        check(avifImageSize(bytes.left(280)) == expected,
+              "AVIF header probe works on a truncated prefix");
+    }
     const QImage image = webp ? decodeWebpImage(bytes) : decodeAvifImage(bytes);
     check(!image.isNull(), "decoder returns an image");
     check(image.size() == expected, "decoded dimensions match");
