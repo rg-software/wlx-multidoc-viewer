@@ -65,6 +65,58 @@ bool ComicEngine::open(const QString& path) {
     }
     m_path = path;
 
+    // RAR4 (including solid) goes through the vendored unarr decoder; RAR5,
+    // ZIP, and 7-Zip remain on libarchive below.
+    if (m_rar.open(path)) {
+        m_useRar4 = true;
+        QVector<RarArchive::Entry> allEntries;
+        if (!m_rar.entries(&allEntries)) {
+            qWarning() << "ComicEngine: RAR4 header enumeration failed for" << path;
+            dropArchive();
+            return false;
+        }
+        QHash<QString, PageInfo> probedDims;
+        const bool solid = m_rar.isSolid();
+        for (const RarArchive::Entry& e : allEntries) {
+            if (!isComicImageEntry(e.name)) {
+                // Solid streams require every preceding entry to be consumed
+                // so the shared decompression window stays valid.
+                if (solid)
+                    m_rar.readPrefix(e, 0, nullptr, true);
+                continue;
+            }
+            m_pages.append(e.name);
+            m_rarEntries.insert(e.name, e);
+            QByteArray prefix;
+            const bool ok = solid
+                ? m_rar.readPrefix(e, kProbePrefixBytes, &prefix, true)
+                : m_rar.readPrefix(e, kProbePrefixBytes, &prefix, false);
+            if (ok) {
+                const QSize dims = probeComicImageSize(prefix);
+                if (dims.isValid() && !dims.isEmpty()) {
+                    PageInfo info;
+                    info.width = dims.width();
+                    info.height = dims.height();
+                    probedDims.insert(e.name, info);
+                }
+            }
+        }
+        if (m_pages.size() > 1) {
+            std::sort(m_pages.begin(), m_pages.end(),
+                      [](const QString& a, const QString& b) {
+                          return naturalCompare(a, b) < 0;
+                      });
+        }
+        for (int i = 0; i < m_pages.size(); ++i) {
+            const auto it = probedDims.constFind(m_pages.at(i));
+            if (it != probedDims.cend())
+                m_dimCache.insert(i + 1, it.value());
+        }
+        m_valid = true;
+        qDebug() << "ComicEngine:" << m_pages.size() << "RAR4 image pages for" << path;
+        return true;
+    }
+
     // Probe pass: enumerate image entries, skipping payload data. The archive
     // is forward-only, so renders reopen it per entry (same trade-off as the
     // CHM engine's per-page document).
@@ -163,9 +215,12 @@ bool ComicEngine::open(const QString& path) {
 
 void ComicEngine::dropArchive() {
     m_valid = false;
+    m_useRar4 = false;
     m_pages.clear();
     m_dimCache.clear();
     m_path.clear();
+    m_rarEntries.clear();
+    m_rar.close();
 }
 
 void ComicEngine::close() {
@@ -192,6 +247,18 @@ void ComicEngine::resetDecodedPageCount() {
 }
 
 QByteArray ComicEngine::extractEntry(const QString& name) const {
+    if (m_useRar4) {
+        const auto it = m_rarEntries.constFind(name);
+        if (it == m_rarEntries.cend())
+            return {};
+        QByteArray data;
+        if (!m_rar.readEntry(it.value(), &data)) {
+            qWarning() << "ComicEngine: failed to extract RAR4 entry" << name;
+            return {};
+        }
+        return data;
+    }
+
     struct archive* ar = ::archive_read_new();
     if (!ar)
         return {};

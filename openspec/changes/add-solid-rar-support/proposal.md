@@ -6,41 +6,41 @@ libarchive's RAR4 reader rejects solid streams with
 `RAR solid archive support unavailable`, so old solid RAR comic archives
 (such as `Mad Comics 001.cbr`, 36 JPEGs) cannot be opened. After
 `fix-comic-archive-fatal-errors` they are honestly declined, but users still
-need them readable; libarchive cannot decode this format.
+need them readable. libarchive supports RAR5 solid archives but cannot decode
+this RAR4 solid class.
 
 ## What Changes
 
-- Add a vendored RARLAB UnRAR extraction backend (source + license) built into
-  the plugin on both platforms; it supports RAR4 and RAR5 solid and
-  non-solid archives.
-- Make comic archive access pluggable: select the UnRAR backend for RAR
-  containers and keep libarchive for ZIP/7z (CBZ/CB7). Page enumeration,
-  natural ordering, shared image decoding, zoom/DPI/rotation, and dimensions
-  remain in `ComicEngine`.
-- Handle solid-archive sequential extraction semantics for page extraction
-  and header probing; missing/corrupt/encrypted/multi-volume failures stay
+- Add a vendored **(lib)unarr** backend (`third_party/unarr`, LGPLv3, version
+  1.2.0) for RAR4 archives on both platforms. unarr supports RAR4 solid
+  compression and PPMd, which libarchive lacks.
+- Keep libarchive for RAR5 (`Rar!\x1a\x07\x01\x00`), ZIP/CBZ, and 7-Zip/CB7;
+  select the RAR4 backend by file signature/content in `ComicEngine`.
+- Handle solid-RAR sequential compression for page dimension probing and
+  extraction; enumeration failures and unsupported/corrupt RAR variants stay
   fail-closed.
-- Add solid RAR regression fixtures (including Unicode path coverage) and
-  harness tests; update docs/specs and licensing notices.
+- Add small solid/non-solid RAR4 regression fixtures, a Unicode-path test,
+  and harness coverage; update docs/specs and LGPLv3 attribution/notices.
 - Non-goals: creating RAR archives, password entry/encrypted headers,
-  multi-volume CBR sets, changing CBZ/CB7 extraction.
+  multi-volume CBR sets, and changing CBZ/CB7/RAR5 extraction.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `comic-archive-support`: adds support for opening solid RAR comic archives
-  with complete page enumeration and rendering while preserving corrupt
-  archive rejection.
+- `comic-archive-support`: adds solid RAR4 archive support with complete page
+  enumeration/rendering while preserving corrupt archive rejection.
 
 ## Impact
 
-- New vendored source/build: `third_party/unrar/` and CMake static library
-  target; license/attribution documentation is required.
-- `src/comicengine.{h,cpp}` and a new archive-backend abstraction; shared
-  comic image decode layer from `unify-comic-archive-engine` reused as-is.
-- `tests/`, `examples/`, `tools/` - solid RAR4 fixture and harness; `AGENTS.md`
-  known-issues/spec updates; all plugin and harness targets link the new
-  backend.
-- Both Windows and Linux; Windows must preserve Unicode archive paths (the
-  reported path contains Cyrillic directory names).
+- New vendored source/build: `third_party/unarr/` (common + RAR4 + Ppmd7
+  subset; `COPYING`, `AUTHORS`, `VENDORED.md`) built as `wlx-unarr`.
+- `src/rararchive.{h,cpp}` wrapper and `ComicEngine` RAR4 routing;
+  shared comic image decode layer reused as-is.
+- `tests/`, `examples/`, `tools/` - solid/non-solid RAR4 fixtures and
+  `harness-solid-rar`; `AGENTS.md`, README, and license/notice updates.
+- Both Windows and Linux; Windows uses unarr's wide-path open for Unicode
+  archive paths (the reported path contains Cyrillic directory names).
+  LGPLv3 compliance requires shipping the license/notices and a relinkable
+  form (or the corresponding source/object files) for the statically linked
+  unarr library.

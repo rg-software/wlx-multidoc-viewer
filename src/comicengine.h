@@ -2,6 +2,7 @@
 #define COMICENGINE_H
 
 #include "document.h"
+#include "rararchive.h"
 
 #include <QByteArray>
 #include <QHash>
@@ -43,9 +44,12 @@ private:
     QImage renderPageLocked(int page, float zoom, float dpiScale, int rotation) const;
 
     bool m_valid = false;
+    bool m_useRar4 = false;
     QVector<QString> m_pages;
     mutable QHash<int, PageInfo> m_dimCache;
     QString m_path;
+    mutable RarArchive m_rar;
+    QHash<QString, RarArchive::Entry> m_rarEntries;
 
     mutable std::mutex m_mutex;
 };

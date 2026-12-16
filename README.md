@@ -97,8 +97,18 @@ On Debian/Ubuntu the extra codec packages are required because `libmupdf-dev` is
 a static library with no declared dependencies; the build links it via
 `pkg-config --static`. The `ca-certificates` package is only needed in minimal build
 environments (containers, chroots, sbuild) where a CA bundle may not be
-installed. Packages `libarchive-dev`/`libarchive-devel`/`libarchive` provides the
-comic-engine archive backend (CBR/CB7).
+installed. Packages `libarchive-dev`/`libarchive-devel`/`libarchive` provide the
+comic-engine archive backend for RAR5/ZIP/7z; RAR4 (including solid archives)
+uses the vendored unarr decoder built from `third_party/unarr/`.
+
+## Third-party components
+
+The Windows plugin statically links Qt6, MuPDF, DjVuLibre, libarchive, CHMLib,
+libwebp, libavif + dav1d, and the vendored **unarr** RAR4 decoder. unarr is
+licensed under the GNU Lesser General Public License v3 (`COPYING` and
+`AUTHORS` in `third_party/unarr/`, source provenance in `VENDORED.md`);
+distributions linking it statically must include the LGPLv3 notices and a
+relinkable form/corresponding source as required by that license.
 
 ## Building
 
