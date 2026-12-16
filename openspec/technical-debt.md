@@ -31,7 +31,7 @@ Deliberately scheduled debt for the MultidocViewer plugin. One priority axis, on
 - Symptom: `SUPPORTED_EXTENSIONS` includes `EXT="WEBP"`, but `isRasterSuffix` excludes webp and the MuPDF fallthrough has no webp decoder, so no engine routes it.
 - Impact: TC/DC offers this plugin for `.webp`; every open attempt fails (ListLoad returns NULL and the host falls through to other plugins). Also contradicts the specs (`image-engine`, `tiff-document-support` both state WEBP is out of scope).
 - Direction: Either drop `EXT="WEBP"` from the detect string until the qtbase overlay gains the webp plugin (cheap, detect-string budget is fine), or treat it as the documented AGENTS.md gap and leave the advertisement in deliberately.
-- Status: open
+- Status: resolved 2026-12-16 - add-webp-avif-image-support routes `.webp`/`.avif` through ImageEngine + the shared libwebp/libavif decoders, so the detect-string advertisement is now honest.
 
 ### TD-002 Per-paint CreateSolidBrush instead of the static viewerBackgroundBrush()
 - Priority: P2

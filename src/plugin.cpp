@@ -47,7 +47,7 @@ static void recordHostTheme(int showFlags) {
     "EXT=\"EPUB\"|EXT=\"MOBI\"|EXT=\"FB2\"|" \
     "EXT=\"CBZ\"|EXT=\"CBR\"|EXT=\"CB7\"|EXT=\"ZIP\"|EXT=\"FB2Z\"|" \
     "EXT=\"JPEG\"|EXT=\"JPG\"|EXT=\"PNG\"|EXT=\"TIFF\"|" \
-    "EXT=\"GIF\"|EXT=\"BMP\"|EXT=\"WEBP\"|" \
+    "EXT=\"GIF\"|EXT=\"BMP\"|EXT=\"WEBP\"|EXT=\"AVIF\"|" \
     "EXT=\"DJVU\"|EXT=\"DJV\"|EXT=\"CHM\""
 
 static_assert(sizeof(SUPPORTED_EXTENSIONS) <= 260,

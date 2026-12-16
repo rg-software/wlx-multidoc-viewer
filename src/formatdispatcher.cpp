@@ -9,14 +9,14 @@
 #include <QFileInfo>
 #include <QDebug>
 
-// Raster image suffixes handled by ImageEngine. Only formats this Qt build
-// decodes natively via QImageReader are listed (png/bmp built-in; jpg/gif/ico
-// via installed image plugins); TIFF is a document handled by the default MuPDF
-// engine, so it intentionally falls through below. WEBP currently has no decoder
-// (neither Qt nor MuPDF) and is not routed anywhere.
+// Raster image suffixes handled by ImageEngine. WebP/AVIF use the shared
+// libwebp/libavif decoders; the other formats use Qt's QImageReader. TIFF is a
+// document handled by the default MuPDF engine, so it intentionally falls
+// through below.
 bool isRasterSuffix(const QString& suffix) {
     return suffix == "jpg" || suffix == "jpeg" || suffix == "png" ||
-           suffix == "gif" || suffix == "bmp" || suffix == "ico";
+           suffix == "gif" || suffix == "bmp" || suffix == "ico" ||
+           suffix == "webp" || suffix == "avif";
 }
 
 std::unique_ptr<DocumentEngine> createEngine(const QString& path) {

@@ -1,10 +1,24 @@
 #include "imageengine.h"
+#include "rastercodec.h"
 
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
 #include <QTransform>
 #include <QDebug>
+
+namespace {
+
+bool isModernRasterSuffix(const QString& suffix) {
+    return suffix == QLatin1String("webp") || suffix == QLatin1String("avif");
+}
+
+QImage decodeModernRaster(const QByteArray& bytes, const QString& suffix) {
+    return suffix == QLatin1String("webp") ? decodeWebpImage(bytes)
+                                           : decodeAvifImage(bytes);
+}
+
+} // namespace
 
 ImageEngine::~ImageEngine() {
     close();
@@ -21,6 +35,7 @@ void ImageEngine::dropImage() {
     m_dimHeight = 0;
     m_valid = false;
     m_animated = false;
+    m_modernRaster = false;
 }
 
 bool ImageEngine::open(const QString& path) {
@@ -30,6 +45,29 @@ bool ImageEngine::open(const QString& path) {
     if (!QFile::exists(path)) {
         qWarning() << "ImageEngine: file does not exist:" << path;
         return false;
+    }
+
+    const QString format = QFileInfo(path).suffix().toLower();
+    if (isModernRasterSuffix(format)) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            qWarning() << "ImageEngine: cannot read" << path;
+            return false;
+        }
+        const QByteArray bytes = file.readAll();
+        const QImage first = decodeModernRaster(bytes, format);
+        if (first.isNull()) {
+            qWarning() << "ImageEngine: cannot decode" << path;
+            return false;
+        }
+        m_path = path;
+        m_frameCount = 1;
+        m_dimWidth = first.width();
+        m_dimHeight = first.height();
+        m_modernRaster = true;
+        m_valid = true;
+        qDebug() << "ImageEngine: modern raster" << format << "for" << path;
+        return true;
     }
 
     QImageReader reader(path);
@@ -64,12 +102,10 @@ bool ImageEngine::open(const QString& path) {
     m_dimWidth = first.width();
     m_dimHeight = first.height();
 
-    // Animation metadata. Only GIFs animate in place; the image engine handles
-    // only natively-decodable rasters (jpg/jpeg/png/gif/bmp/ico), so this gif
-    // branch is the only animation-capable one. Qt's GIF
-    // handler reports per-frame delays via nextImageDelay() and a loop count
-    // where 0 / -1 mean "loop forever"; a finite positive count is honored.
-    const QString format = QFileInfo(path).suffix().toLower();
+    // Animation metadata. Only GIFs animate in place; WebP/AVIF are decoded as
+    // single first-frame pages above. Qt's GIF handler reports per-frame
+    // delays via nextImageDelay() and a loop count where 0 / -1 mean "loop
+    // forever"; a finite positive count is honored.
     if (format == QLatin1String("gif") && m_frameCount > 1) {
         m_animated = true;
         m_frameDelayMs = qMax(0, reader.nextImageDelay());
@@ -138,12 +174,20 @@ QImage ImageEngine::renderPage(int page, float zoom, float dpiScale, int rotatio
     if (!m_valid || page != 1)
         return {};
 
-    QImageReader reader(m_path);
     QImage frame;
-    if (m_animated && m_frameCount > 1)
-        frame = readFrameImage(reader, m_currentFrame);
-    else
-        frame = reader.read();
+    if (m_modernRaster) {
+        QFile file(m_path);
+        if (!file.open(QIODevice::ReadOnly))
+            return {};
+        const QString suffix = QFileInfo(m_path).suffix().toLower();
+        frame = decodeModernRaster(file.readAll(), suffix);
+    } else {
+        QImageReader reader(m_path);
+        if (m_animated && m_frameCount > 1)
+            frame = readFrameImage(reader, m_currentFrame);
+        else
+            frame = reader.read();
+    }
     return finishImage(frame, zoom, dpiScale, rotation);
 }
 

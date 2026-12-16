@@ -17,6 +17,15 @@
     "djvulibre",
     "chmlib",
     "libarchive",
+    {
+      "name": "libavif",
+      "default-features": false,
+      "features": [ "dav1d" ]
+    },
+    {
+      "name": "libwebp",
+      "default-features": false
+    },
     "pulzed-mini"
   ],
   "overrides": [

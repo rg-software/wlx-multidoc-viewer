@@ -68,7 +68,7 @@ QVector<PageSample> measureContainer(const QString& path) {
         return samples;
 
     const int pages = engine->pageCount();
-    check(pages == 5, "five pages enumerated");
+    check(pages == 7, "seven pages enumerated");
     for (int page = 1; page <= pages; ++page) {
         const PageInfo info = engine->pageDimensions(page);
         check(info.width > 0 && info.height > 0,
@@ -112,11 +112,11 @@ int main(int argc, char** argv) {
     std::printf("== CB7 ==\n");
     const QVector<PageSample> sevenPages = measureContainer(cb7);
 
-    check(zipPages.size() == 5 && rarPages.size() == 5 &&
-              sevenPages.size() == 5,
+    check(zipPages.size() == 7 && rarPages.size() == 7 &&
+              sevenPages.size() == 7,
           "all containers expose the same page count");
     const QSize expected[] = {{120, 80}, {90, 160}, {100, 70}, {110, 60},
-                              {80, 120}};
+                              {80, 120}, {96, 64}, {72, 108}};
     for (int i = 0; i < zipPages.size(); ++i) {
         check(zipPages[i].dimensions == rarPages[i].dimensions &&
                   zipPages[i].dimensions == sevenPages[i].dimensions,

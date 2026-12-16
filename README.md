@@ -11,8 +11,8 @@ A WLX lister plugin for [Total Commander](https://www.ghisler.com/) and
 
   - fixed-layout (PDF, XPS/OXPS, DJVU/DJV);
   - eBooks (EPUB, FB2, FB2.ZIP/FB2Z, MOBI, CHM);
-  - comic books (CBR, CBZ) and multi-page TIFF;
-  - images (JPEG, PNG, GIF, BMP).
+  - comic books (CBZ, CBR, CB7) and multi-page TIFF;
+  - images (JPEG, PNG, GIF, BMP, ICO, WebP, AVIF).
 
   Verified over generated `examples` and
   real-world files.
@@ -80,15 +80,17 @@ Everything for Windows comes from the `vcpkg.json` manifest. On Linux, install t
 sudo apt install build-essential cmake ninja-build ca-certificates \
     qt6-base-dev libmupdf-dev libdjvulibre-dev libchm-dev libarchive-dev \
     libfreetype-dev libjpeg-dev zlib1g-dev libopenjp2-7-dev \
-    libharfbuzz-dev libpng-dev libjbig2dec0-dev libmujs-dev libgumbo-dev
+    libharfbuzz-dev libpng-dev libjbig2dec0-dev libmujs-dev libgumbo-dev \
+    libwebp-dev libwebpdemux2 libavif-dev
 
 # Fedora
 sudo dnf install gcc-c++ cmake ninja-build ca-certificates \
-    qt6-qtbase-devel mupdf-devel djvulibre-devel chmlib-devel libarchive-devel
+    qt6-qtbase-devel mupdf-devel djvulibre-devel chmlib-devel libarchive-devel \
+    libwebp-devel libavif-devel
 
 # Arch
 sudo pacman -S --needed base-devel cmake ninja ca-certificates \
-    qt6-base mupdf djvulibre chmlib libarchive
+    qt6-base mupdf djvulibre chmlib libarchive libwebp libavif
 ```
 
 On Debian/Ubuntu the extra codec packages are required because `libmupdf-dev` is

@@ -1,5 +1,6 @@
 #include "comicimage.h"
 #include "mupdfcontext.h"
+#include "rastercodec.h"
 
 #include <mupdf/fitz.h>
 
@@ -14,9 +15,9 @@
 namespace {
 
 const char* const kComicImageExtensions[] = {
-    "bmp", "gif", "hdp", "ico", "j2k", "jb2", "jbig2", "jp2", "jpeg",
-    "jpg", "jpx", "jxr", "pam", "pbm", "pgm", "pkm", "png", "pnm",
-    "ppm", "tif", "tiff", "wdp", nullptr
+    "avif", "bmp", "gif", "hdp", "ico", "j2k", "jb2", "jbig2", "jp2",
+    "jpeg", "jpg", "jpx", "jxr", "pam", "pbm", "pgm", "pkm", "png",
+    "pnm", "ppm", "tif", "tiff", "wdp", "webp", nullptr
 };
 
 bool isRotatedTransformation(QImageIOHandler::Transformations t) {
@@ -181,6 +182,10 @@ QSize probeComicImageSize(const QByteArray& bytes) {
     const QSize qtSize = qtProbeSize(bytes);
     if (qtSize.isValid() && !qtSize.isEmpty())
         return qtSize;
+    if (isWebpBytes(bytes))
+        return webpImageSize(bytes);
+    if (isAvifBytes(bytes))
+        return avifImageSize(bytes);
     return mupdfProbeSize(bytes);
 }
 
@@ -188,6 +193,10 @@ QImage decodeComicImage(const QByteArray& bytes) {
     if (bytes.isEmpty())
         return {};
     QImage image = qtDecode(bytes);
+    if (image.isNull() && isWebpBytes(bytes))
+        image = decodeWebpImage(bytes);
+    if (image.isNull() && isAvifBytes(bytes))
+        image = decodeAvifImage(bytes);
     if (image.isNull())
         image = mupdfDecode(bytes);
     if (image.isNull())

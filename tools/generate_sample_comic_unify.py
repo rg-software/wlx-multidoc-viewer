@@ -7,7 +7,8 @@ Produces (relative to the repo root, committed):
   examples/comic-unify.cb7 - 7-Zip container
 
 Each archive contains the same five pages in natural order:
-  page1.png, page2.jpg (EXIF orientation 6), page3.tiff, page4.ppm, page5.jp2
+  page1.png, page2.jpg (EXIF orientation 6), page3.tiff, page4.ppm, page5.jp2,
+  page6.webp, page7.avif
 so a harness can verify identical page counts/dimensions/pixels across all
 three containers, including formats Qt cannot decode (TIFF/JP2).
 
@@ -28,7 +29,8 @@ from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXAMPLES = os.path.join(ROOT, "examples")
-PAGE_NAMES = ["page1.png", "page2.jpg", "page3.tiff", "page4.ppm", "page5.jp2"]
+PAGE_NAMES = ["page1.png", "page2.jpg", "page3.tiff", "page4.ppm",
+              "page5.jp2", "page6.webp", "page7.avif"]
 
 
 def _pattern(size, color):
@@ -52,6 +54,10 @@ def make_pages(directory):
         os.path.join(directory, "page4.ppm"))
     _pattern((80, 120), (160, 40, 200)).save(
         os.path.join(directory, "page5.jp2"))
+    _pattern((96, 64), (40, 120, 200)).save(
+        os.path.join(directory, "page6.webp"), quality=90)
+    _pattern((72, 108), (200, 120, 40)).save(
+        os.path.join(directory, "page7.avif"), quality=90)
 
 
 def write_zip(directory, path):

@@ -277,6 +277,30 @@ if(WIN32)
         xmllite crypt32 ws2_32 bcrypt)
 endif()
 
+# --- WebP / AVIF raster codecs -------------------------------------
+# Direct decoders used by comic pages and standalone images. Windows gets
+# static libraries from the vcpkg manifest; Linux uses the distro packages.
+add_library(wlx-raster-codecs INTERFACE)
+if(WIN32)
+    find_package(libavif CONFIG REQUIRED)
+    find_package(WebP CONFIG REQUIRED)
+    target_link_libraries(wlx-raster-codecs INTERFACE
+        avif
+        WebP::webp
+        WebP::webpdemux
+    )
+else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(LIBAVIF REQUIRED IMPORTED_TARGET libavif>=1.0)
+    pkg_check_modules(LIBWEBP REQUIRED IMPORTED_TARGET libwebp)
+    pkg_check_modules(LIBWEBPDEMUX REQUIRED IMPORTED_TARGET libwebpdemux)
+    target_link_libraries(wlx-raster-codecs INTERFACE
+        PkgConfig::LIBAVIF
+        PkgConfig::LIBWEBP
+        PkgConfig::LIBWEBPDEMUX
+    )
+endif()
+
 # --- Platform-specific Qt -------------------------------------------
 if(WIN32)
     find_package(Qt6 REQUIRED COMPONENTS Core Gui)
@@ -309,6 +333,7 @@ add_library(wlx-multidoc-viewer SHARED
     src/chmengine.cpp
         src/comicengine.cpp
         src/comicimage.cpp
+        src/rastercodec.cpp
         src/fb2zipengine.cpp
         src/naturalsort.cpp
         src/imageengine.cpp
@@ -352,6 +377,7 @@ if(WIN32)
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}
+        wlx-raster-codecs
         ${DJVU_TARGET}
         LibArchive::LibArchive
         chmlib::chmlib
@@ -361,6 +387,7 @@ else()
         Qt6::Widgets
         Qt6::PrintSupport
         ${MUPDF_TARGET}
+        wlx-raster-codecs
         ${DJVU_TARGET}
         LibArchive::LibArchive
         chmlib::chmlib
@@ -427,6 +454,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         src/chmengine.cpp
         src/comicengine.cpp
         src/comicimage.cpp
+        src/rastercodec.cpp
         src/fb2zipengine.cpp
         src/naturalsort.cpp
         src/imageengine.cpp
@@ -443,6 +471,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}
+        wlx-raster-codecs
         ${DJVU_TARGET}
         LibArchive::LibArchive
         chmlib::chmlib
@@ -463,6 +492,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         src/chmengine.cpp
         src/comicengine.cpp
         src/comicimage.cpp
+        src/rastercodec.cpp
         src/fb2zipengine.cpp
         src/naturalsort.cpp
         src/imageengine.cpp
@@ -479,6 +509,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}
+        wlx-raster-codecs
         ${DJVU_TARGET}
         LibArchive::LibArchive
         chmlib::chmlib
@@ -501,6 +532,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         src/chmengine.cpp
         src/comicengine.cpp
         src/comicimage.cpp
+        src/rastercodec.cpp
         src/fb2zipengine.cpp
         src/naturalsort.cpp
         src/imageengine.cpp
@@ -517,6 +549,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}
+        wlx-raster-codecs
         ${DJVU_TARGET}
         LibArchive::LibArchive
         chmlib::chmlib
@@ -531,6 +564,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         src/chmengine.cpp
         src/comicengine.cpp
         src/comicimage.cpp
+        src/rastercodec.cpp
         src/fb2zipengine.cpp
         src/naturalsort.cpp
         src/imageengine.cpp
@@ -541,6 +575,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}
+        wlx-raster-codecs
         ${DJVU_TARGET}
         LibArchive::LibArchive
         chmlib::chmlib
@@ -559,6 +594,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}
+        wlx-raster-codecs
         ${DJVU_TARGET}
         LibArchive::LibArchive
         chmlib::chmlib
@@ -576,6 +612,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         src/chmengine.cpp
         src/comicengine.cpp
         src/comicimage.cpp
+        src/rastercodec.cpp
         src/naturalsort.cpp
         src/imageengine.cpp
         src/pluginconfig.cpp
@@ -585,6 +622,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}
+        wlx-raster-codecs
         ${DJVU_TARGET}
         LibArchive::LibArchive
         chmlib::chmlib
@@ -602,6 +640,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}
+        wlx-raster-codecs
         ${DJVU_TARGET}
         LibArchive::LibArchive
         chmlib::chmlib
@@ -646,6 +685,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}
+        wlx-raster-codecs
         LibArchive::LibArchive
     )
 
@@ -663,6 +703,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}
+        wlx-raster-codecs
         LibArchive::LibArchive
     )
 
@@ -680,6 +721,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}
+        wlx-raster-codecs
         LibArchive::LibArchive
     )
 
@@ -699,6 +741,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         src/chmengine.cpp
         src/comicengine.cpp
         src/comicimage.cpp
+        src/rastercodec.cpp
         src/fb2zipengine.cpp
         src/imageengine.cpp
     )
@@ -709,6 +752,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}
+        wlx-raster-codecs
         ${DJVU_TARGET}
         LibArchive::LibArchive
         chmlib::chmlib
@@ -733,6 +777,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         src/chmengine.cpp
         src/comicengine.cpp
         src/comicimage.cpp
+        src/rastercodec.cpp
         src/fb2zipengine.cpp
         src/imageengine.cpp
     )
@@ -743,6 +788,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}
+        wlx-raster-codecs
         ${DJVU_TARGET}
         LibArchive::LibArchive
         chmlib::chmlib
@@ -840,6 +886,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         src/chmengine.cpp
         src/comicengine.cpp
         src/comicimage.cpp
+        src/rastercodec.cpp
         src/naturalsort.cpp
         src/imageengine.cpp
         src/pluginconfig.cpp
@@ -849,6 +896,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}
+        wlx-raster-codecs
         ${DJVU_TARGET}
         LibArchive::LibArchive
         chmlib::chmlib
@@ -866,6 +914,7 @@ if(WLX_BUILD_HARNESS AND WIN32)
         src/chmengine.cpp
         src/comicengine.cpp
         src/comicimage.cpp
+        src/rastercodec.cpp
         src/naturalsort.cpp
         src/imageengine.cpp
         src/pluginconfig.cpp
@@ -875,6 +924,36 @@ if(WLX_BUILD_HARNESS AND WIN32)
         Qt6::Core
         Qt6::Gui
         ${MUPDF_TARGET}
+        wlx-raster-codecs
+        ${DJVU_TARGET}
+        LibArchive::LibArchive
+        chmlib::chmlib
+    )
+
+    # Headless WebP/AVIF harness (add-webp-avif-image-support): shared codec
+    # dimensions/pixels, standalone routing/rendering, folder scanning, and
+    # corrupt-file decline.
+    add_executable(harness-modern-images
+        tests/harness_modern_images.cpp
+        src/formatdispatcher.cpp
+        src/fb2zipengine.cpp
+        src/mupdfengine.cpp
+        src/djvuengine.cpp
+        src/chmengine.cpp
+        src/comicengine.cpp
+        src/comicimage.cpp
+        src/rastercodec.cpp
+        src/naturalsort.cpp
+        src/imageengine.cpp
+        src/imagefolder.cpp
+        src/pluginconfig.cpp
+    )
+    target_include_directories(harness-modern-images PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(harness-modern-images
+        Qt6::Core
+        Qt6::Gui
+        ${MUPDF_TARGET}
+        wlx-raster-codecs
         ${DJVU_TARGET}
         LibArchive::LibArchive
         chmlib::chmlib

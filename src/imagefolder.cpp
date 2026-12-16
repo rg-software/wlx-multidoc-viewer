@@ -12,7 +12,8 @@ bool isRasterName(const QString& name) {
     const QString suffix = QFileInfo(name).suffix().toLower();
     return suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg") ||
            suffix == QLatin1String("png") || suffix == QLatin1String("gif") ||
-           suffix == QLatin1String("bmp") || suffix == QLatin1String("ico");
+           suffix == QLatin1String("bmp") || suffix == QLatin1String("ico") ||
+           suffix == QLatin1String("webp") || suffix == QLatin1String("avif");
 }
 
 bool samePath(const QString& a, const QString& b) {

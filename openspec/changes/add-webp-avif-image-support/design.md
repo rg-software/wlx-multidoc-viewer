@@ -54,9 +54,14 @@ Windows: add `libwebp` and `libavif` with feature `dav1d` to `vcpkg.json`
 the plugin and every harness target that compiles `ImageEngine`/
 `ComicEngine`. Linux: discover `libwebp` and `libavif` via pkg-config/CMake
 and link them the same way; add the distro packages to the build docs/CI
-prerequisites. If Linux distro libavif versions vary in API, use a small
-capability check or document the minimum required version in `CMakeLists.txt`.
-Decode-only `dav1d` avoids the much larger AOM encoder.
+prerequisites. Linux pkg-config requires `libavif >= 1.0`, `libwebp`, and `libwebpdemux`
+(the Linux configure/build was not available in the implementation
+environment and remains host verification). Windows vcpkg resolved libavif
+1.4.2 with dav1d 1.5.4 and libwebp 1.6.0; `overlay-ports/dav1d` carries a
+small MSVC 14.52 `__has_include_next` preprocessing fix required for that
+build. Decode-only `dav1d` avoids the much larger AOM encoder.
+Measured Windows x64 release size delta: 25,746,432 -> 27,924,480 bytes
+(+2,178,048 bytes / ~2.08 MiB).
 
 ### D3: Single-page handling for WebP/AVIF
 
