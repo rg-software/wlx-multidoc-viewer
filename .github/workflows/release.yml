@@ -88,7 +88,8 @@ jobs:
             qt6-base-dev libgl1-mesa-dev \
             libdjvulibre-dev \
             libchm-dev \
-            libarchive-dev
+            libarchive-dev \
+            libwebp-dev libwebpdemux2 libavif-dev
 
       # The distro libmupdf-dev (1.23.10 on ubuntu-24.04) predates the
       # FZ_STEXT_ACCURATE_BBOXES flag (MuPDF 1.25+) the viewer uses for precise
