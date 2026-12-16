@@ -40,6 +40,12 @@ A WLX lister plugin for [Total Commander](https://www.ghisler.com/) and
 
 - **DPI aware**: renders at the host's effective display scale.
 
+## Setup
+
+**Windows**: Binary plugin archives come with the setup script (`pluginst.inf`). Just enter the archive in Total Commander, and confirm installation.
+
+**Linux**: unpack the release archive into `~/.local/share/doublecmd/plugins/multidoc/`, then register it in Double Commander (*Configuration → Options → Plugins → Lister plugins → Add*).
+
 ## Hotkeys
 
 | Key | Action |
