@@ -20,6 +20,7 @@
 
 #include "documenttheme.h"
 #include "mupdfengine.h"
+#include "systemfonts.h"
 
 #include <mupdf/fitz.h>
 
@@ -58,6 +59,10 @@ static int runRawWorker(const QString& path) {
         std::_Exit(2);
     }
     fz_register_document_handlers(ctx);
+    // Mirror sharedMuPdfContext(): without the system-font hooks this raw
+    // reference paginates font-less CJK documents with tofu metrics and no
+    // longer matches the engine's layout.
+    systemfonts::install(ctx);
     fz_stream* stm = nullptr;
     fz_document* doc = nullptr;
     int pre = -1, post = -1;

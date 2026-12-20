@@ -1,6 +1,8 @@
 #ifndef MUPDFCONTEXT_H
 #define MUPDFCONTEXT_H
 
+#include "systemfonts.h"
+
 #include <mupdf/fitz.h>
 #include <mutex>
 
@@ -31,8 +33,15 @@ inline std::mutex& sharedMuPdfMutex() {
 inline fz_context* sharedMuPdfContext() {
     static fz_context* ctx = [] {
         fz_context* c = fz_new_context(nullptr, nullptr, FZ_STORE_UNLIMITED);
-        if (c)
+        if (c) {
             fz_register_document_handlers(c);
+            // The trimmed MuPDF build embeds no CJK/script fonts; without
+            // system-font hooks, font-less documents (EPUB/CHM) render those
+            // scripts as tofu. Installed once here because every engine
+            // shares this context (and because the hooks only ever run from
+            // fz_* calls already holding sharedMuPdfMutex()).
+            systemfonts::install(c);
+        }
         return c;
     }();
     return ctx;

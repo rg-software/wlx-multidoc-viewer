@@ -733,6 +733,25 @@ if(WLX_BUILD_HARNESS AND WIN32)
         LibArchive::LibArchive
     )
 
+    # Headless system-font fallback check: font-less CJK documents must
+    # render real glyphs (not tofu) via the hooks in src/systemfonts.h.
+    add_executable(harness-cjkfallback
+        tests/harness_cjkfallback.cpp
+        src/mupdfengine.cpp
+        src/pluginconfig.cpp
+    )
+    target_include_directories(harness-cjkfallback PRIVATE src
+        "${CMAKE_CURRENT_BINARY_DIR}"
+        "${CMAKE_CURRENT_BINARY_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}/include")
+    target_link_libraries(harness-cjkfallback
+        Qt6::Core
+        Qt6::Gui
+        ${MUPDF_TARGET}
+        wlx-raster-codecs
+        wlx-unarr
+        LibArchive::LibArchive
+    )
+
     # Headless reflowable page-count/sidebar harness: verifies the page count
     # survives the theme-stylesheet relayout (stale-count regression).
     add_executable(harness-epub-count

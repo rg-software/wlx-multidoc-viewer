@@ -117,10 +117,20 @@ inline uint32_t mixColor(uint32_t a, uint32_t b, int percentOfB) {
 // Internal stylesheet for reflowable documents, built from the palette. The
 // background is set on `html` (a document's own body background covers it) and
 // the text color on `body` (elements that set their own color keep it).
+//
+// `table { width: 100% }` works around a stock-MuPDF table-layout collapse:
+// for a colspan-only table (e.g. pandoc wrapping a whole chapter in one
+// <table><td colspan="2">), table_grid_complete() seeds the unknown columns
+// from the cell's MINIMUM width and discards its maximum, so the auto-layout
+// branch sizes the table to min-content — one CJK character per line. A
+// defined width takes the distribution branch instead and the table spans
+// the available width. Side effect: shrink-to-fit tables stretch full
+// width; acceptable here because publisher CSS is already off for reflowables.
 inline std::string reflowCss() {
     const viewer_settings::Palette& p = viewer_settings::activePalette();
     return "html, body { background-color: " + hexColor(p.documentBg) +
-           "; } body { color: " + hexColor(p.documentText) + "; }";
+           "; } body { color: " + hexColor(p.documentText) +
+           "; } table { width: 100%; }";
 }
 
 } // namespace documenttheme
