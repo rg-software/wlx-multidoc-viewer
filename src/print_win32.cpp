@@ -4,6 +4,7 @@
 
 #include <QImage>
 #include <algorithm>
+#include <string>
 #include <vector>
 
 #ifdef Q_OS_WIN
@@ -77,12 +78,18 @@ bool printDocumentWin32(HWND hParent, ViewerController* controller) {
 
     const HRESULT hr = PrintDlgEx(&pdx);
     if (FAILED(hr)) {
+        // PrintDlgEx may have allocated the globals even on failure; the
+        // caller owns them either way (they were NULL on input).
+        if (pdx.hDevMode) GlobalFree(pdx.hDevMode);
+        if (pdx.hDevNames) GlobalFree(pdx.hDevNames);
         MessageBoxW(hParent, L"Printing could not start.\n\nThe print dialog failed to initialize.",
                     L"Print", MB_OK | MB_ICONERROR);
         return false;
     }
     if (hr != S_OK || pdx.dwResultAction == PD_RESULT_CANCEL) {
         // Cancelled: nothing was sent, viewer state untouched.
+        if (pdx.hDevMode) GlobalFree(pdx.hDevMode);
+        if (pdx.hDevNames) GlobalFree(pdx.hDevNames);
         return false;
     }
 
@@ -104,21 +111,27 @@ bool printDocumentWin32(HWND hParent, ViewerController* controller) {
             pages.append(static_cast<int>(p));
 
     // Create the printer DC from the dialog's chosen DEVMODE.
+    // DEVNAMES offsets are in characters (WCHARs for this Unicode dialog),
+    // not bytes: treating wDeviceOffset as a byte offset points into the
+    // middle of the driver string, and CreateDC then fails for a printer
+    // the user did select. Copy the name out while the block is locked.
+    std::wstring printerName;
+    if (pdx.hDevNames) {
+        if (auto* dn = static_cast<DEVNAMES*>(GlobalLock(pdx.hDevNames))) {
+            printerName = reinterpret_cast<const wchar_t*>(dn) + dn->wDeviceOffset;
+            GlobalUnlock(pdx.hDevNames);
+        }
+    }
+
     DEVMODEW* devMode = nullptr;
     if (pdx.hDevMode)
         devMode = static_cast<DEVMODEW*>(GlobalLock(pdx.hDevMode));
 
-    LPCWSTR printerName = nullptr;
-    if (pdx.hDevNames) {
-        auto* dn = static_cast<DEVNAMES*>(GlobalLock(pdx.hDevNames));
-        if (dn)
-            printerName = reinterpret_cast<const wchar_t*>(reinterpret_cast<const uchar*>(dn) + dn->wDeviceOffset);
-    }
-
-    HDC hdc = CreateDCW(L"WINSPOOL", printerName ? printerName : L"", nullptr,
-                        devMode ? devMode : nullptr);
-    if (pdx.hDevMode && devMode) GlobalUnlock(pdx.hDevMode);
-    if (pdx.hDevNames) GlobalUnlock(pdx.hDevNames);
+    HDC hdc = CreateDCW(L"WINSPOOL", printerName.c_str(), nullptr, devMode);
+    if (devMode) GlobalUnlock(pdx.hDevMode);
+    // CreateDC copies the DEVMODE, so the dialog's globals can go now.
+    if (pdx.hDevMode) GlobalFree(pdx.hDevMode);
+    if (pdx.hDevNames) GlobalFree(pdx.hDevNames);
 
     if (!hdc) {
         MessageBoxW(hParent, L"No printer is available.", L"Print", MB_OK | MB_ICONERROR);
