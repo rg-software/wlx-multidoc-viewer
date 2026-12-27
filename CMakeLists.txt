@@ -670,6 +670,29 @@ if(WLX_BUILD_HARNESS AND WIN32)
         chmlib::chmlib
     )
 
+    # Headless tolerant-FB2-open harness: verifies in-memory repair of broken
+    # XML attributes (l:href=="...") on file and archive paths, phase-1-only
+    # opens for valid FB2, and clean decline of 0-page documents.
+    add_executable(harness-fb2repair
+        tests/harness_fb2repair.cpp
+        src/fb2zipengine.cpp
+        src/mupdfengine.cpp
+        src/naturalsort.cpp
+        src/pluginconfig.cpp
+    )
+    target_include_directories(harness-fb2repair PRIVATE src
+        "${CMAKE_CURRENT_BINARY_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}/include")
+    target_link_libraries(harness-fb2repair
+        Qt6::Core
+        Qt6::Gui
+        ${MUPDF_TARGET}
+        wlx-raster-codecs
+        wlx-unarr
+        ${DJVU_TARGET}
+        LibArchive::LibArchive
+        chmlib::chmlib
+    )
+
     # Headless ICC color-management smoke harness (add-icc-color-management).
     add_executable(harness-icc
         tests/harness_icc.cpp

@@ -1,6 +1,7 @@
 #include "mupdfengine.h"
 #include "documenttheme.h"
 #include "epubrepair.h"
+#include "fb2repair.h"
 
 #include <mupdf/pdf.h>
 #include <archive.h>
@@ -316,6 +317,103 @@ bool stripEpubTocRefsFromOpf(QByteArray* opfBytes) {
 
 } // namespace
 
+// ---------------------------------------------------------------- FB2 repair
+
+bool repairFb2Xml(const QByteArray& input, QByteArray* output) {
+    if (!output)
+        return false;
+    output->clear();
+    if (input.isEmpty())
+        return false;
+
+    bool changed = false;
+    const char* d = input.constData();
+    const qsizetype n = input.size();
+    qsizetype copied = 0;
+    qsizetype i = 0;
+
+    while (i < n) {
+        if (d[i] != '<') {
+            ++i;
+            continue;
+        }
+        if (i > copied)
+            output->append(d + copied, i - copied);
+
+        const qsizetype tagStart = i;
+        ++i;
+        if (i < n && (d[i] == '!' || d[i] == '?' || d[i] == '/')) {
+            // Comment, CDATA, DOCTYPE, PI or end tag: copy verbatim.
+            while (i < n && d[i] != '>')
+                ++i;
+            if (i < n)
+                ++i;
+            output->append(d + tagStart, i - tagStart);
+            copied = i;
+            continue;
+        }
+
+        // Locate the end of this start tag, skipping quoted attribute values.
+        char quote = 0;
+        while (i < n) {
+            const char c = d[i];
+            if (quote) {
+                if (c == quote)
+                    quote = 0;
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '>') {
+                ++i;
+                break;
+            }
+            ++i;
+        }
+
+        // Collapse duplicated '=' (including whitespace between them) only
+        // outside quoted values, keeping every other byte verbatim.
+        quote = 0;
+        for (qsizetype j = tagStart; j < i;) {
+            const char c = d[j];
+            if (quote) {
+                output->append(c);
+                if (c == quote)
+                    quote = 0;
+                ++j;
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                quote = c;
+                output->append(c);
+                ++j;
+                continue;
+            }
+            if (c == '=') {
+                qsizetype k = j + 1;
+                while (k < i && (d[k] == ' ' || d[k] == '\t' ||
+                                 d[k] == '\r' || d[k] == '\n'))
+                    ++k;
+                if (k < i && d[k] == '=') {
+                    output->append('=');
+                    changed = true;
+                    j = k + 1;
+                    continue;
+                }
+            }
+            output->append(c);
+            ++j;
+        }
+        copied = i;
+    }
+
+    if (!changed) {
+        output->clear();
+        return false;
+    }
+    if (copied < n)
+        output->append(d + copied, n - copied);
+    return true;
+}
+
 bool stripEpubTocFromArchive(const QByteArray& input, QByteArray* output) {
     if (!output)
         return false;
@@ -424,7 +522,32 @@ bool MuPdfEngine::open(const QString& path) {
         return retried;
     }
 
-    return finishOpen(path, suffix);
+    int layoutFailure = 0;
+    if (finishOpen(path, suffix, &layoutFailure))
+        return true;
+
+    // Phase 2 for FB2: MuPDF's FictionBook handler parses XML strictly
+    // (try_xml=1, try_html5=0), so a typo such as l:href=="..." throws
+    // FZ_ERROR_SYNTAX when the first layout/count parses the document. Retry
+    // with an in-memory copy whose duplicated '=' attributes are repaired.
+    if (suffix == QLatin1String("fb2") &&
+        (layoutFailure == kErrorFormat || layoutFailure == kErrorSyntax)) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            qWarning() << "MuPdfEngine: cannot reread FB2 for tolerant retry:" << path;
+            return false;
+        }
+        // Bound the in-memory repair copy (same 64 MB ceiling as Fb2ZipEngine).
+        constexpr qint64 kMaxRepairBytes = 64 * 1024 * 1024;
+        if (file.size() > kMaxRepairBytes) {
+            qWarning() << "MuPdfEngine: FB2 too large for tolerant retry:" << path;
+            return false;
+        }
+        const QByteArray original = file.readAll();
+        file.close();
+        return openFb2Repaired(original, QStringLiteral("book.fb2"));
+    }
+    return false;
 }
 
 bool MuPdfEngine::openBuffer(const QByteArray& data, const QString& magic) {
@@ -472,7 +595,29 @@ bool MuPdfEngine::openBufferLocked(const QByteArray& data, const QString& magic)
         return false;
     }
 
-    return finishOpen(magic, suffix);
+    int layoutFailure = 0;
+    if (finishOpen(magic, suffix, &layoutFailure))
+        return true;
+
+    // Same tolerant FB2 retry as the file path above, for FB2 extracted from
+    // an archive (Fb2ZipEngine -> openBuffer).
+    if (suffix == QLatin1String("fb2") &&
+        (layoutFailure == kErrorFormat || layoutFailure == kErrorSyntax))
+        return openFb2Repaired(data, magic);
+    return false;
+}
+
+bool MuPdfEngine::openFb2Repaired(const QByteArray& original,
+                                  const QString& magic) {
+    QByteArray repaired;
+    if (!repairFb2Xml(original, &repaired)) {
+        qWarning() << "MuPdfEngine: FB2 repair not applicable for" << magic;
+        return false;
+    }
+    if (!openBufferLocked(repaired, magic))
+        return false;
+    m_usedFb2Repair = true;
+    return true;
 }
 
 bool MuPdfEngine::makeContext(const QString& source) {
@@ -486,7 +631,10 @@ bool MuPdfEngine::makeContext(const QString& source) {
     return true;
 }
 
-bool MuPdfEngine::finishOpen(const QString& source, const QString& suffix) {
+bool MuPdfEngine::finishOpen(const QString& source, const QString& suffix,
+                             int* layoutFailure) {
+    if (layoutFailure)
+        *layoutFailure = 0;
     m_isReflowable = (m_doc && fz_is_document_reflowable(m_ctx, m_doc)) != 0;
 
     // Lay out at the configured font size (em). The default (11) reproduces
@@ -529,14 +677,6 @@ bool MuPdfEngine::finishOpen(const QString& source, const QString& suffix) {
 #endif
     }
 
-    fz_try(m_ctx) {
-        m_pageCount = fz_count_pages(m_ctx, m_doc);
-    }
-    fz_catch(m_ctx) {
-        qWarning() << "MuPdfEngine: fz_count_pages failed for" << source;
-        m_pageCount = 0;
-    }
-
     // Count AFTER styling. fz_style_document(publisher_css=0, css) switches the
     // document off the publisher CSS and marks the layout stale, so the next
     // fz_ensure_layout re-flows reflowable EPUB/MOBI/HTML — a different
@@ -544,18 +684,34 @@ bool MuPdfEngine::finishOpen(const QString& source, const QString& suffix) {
     // the style cached the pre-style count (e.g. 239 pages) while rendering and
     // the outline used the re-styled layout (e.g. 412), so the viewer stopped at
     // a non-final page. Counting here forces that final layout once, up front.
+    bool counted = false;
     fz_try(m_ctx) {
         m_pageCount = fz_count_pages(m_ctx, m_doc);
+        counted = true;
     }
     fz_catch(m_ctx) {
-        qWarning() << "MuPdfEngine: fz_count_pages failed for" << source;
+        if (layoutFailure)
+            *layoutFailure = fz_caught(m_ctx);
+        qWarning() << "MuPdfEngine: fz_count_pages failed for" << source
+                   << "code" << fz_caught(m_ctx);
         m_pageCount = 0;
+    }
+    if (!counted) {
+        dropDocument();
+        return false;
     }
 
     if (m_bodyHasCover && m_pageCount > 0)
         ++m_pageCount; // public page 1 is the synthetic cover
 
-    return m_doc != nullptr;
+    // Never hand a 0-page document to the viewer: ListLoad would return a blank
+    // panel instead of letting the host try the next WLX plugin.
+    if (m_pageCount <= 0) {
+        qWarning() << "MuPdfEngine: document has no pages:" << source;
+        dropDocument();
+        return false;
+    }
+    return true;
 }
 
 bool MuPdfEngine::tryOpenMobi(fz_stream* file) {
@@ -677,6 +833,7 @@ void MuPdfEngine::dropDocument() {
     m_ctx = nullptr;
     m_pageCount = 0;
     m_usedTolerantEpubRetry = false;
+    m_usedFb2Repair = false;
     m_bodyHasCover = false;
     m_coverImage = QImage();
 }

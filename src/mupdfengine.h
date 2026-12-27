@@ -43,9 +43,10 @@ public:
     bool supportsSearch() const override { return true; }
     QVector<TextMatch> searchText(int page, const QString& needle, bool matchCase) override;
 
-    // Diagnostic/test hook: true when the last open used the tolerant EPUB
-    // OPF TOC-stripping retry rather than opening in phase 1.
+    // Diagnostic/test hooks: true when the last open needed a tolerant repair
+    // retry rather than opening in phase 1.
     bool usedTolerantEpubRetry() const { return m_usedTolerantEpubRetry; }
+    bool usedFb2Repair() const { return m_usedFb2Repair; }
 
 private:
     // Drops the open document; the shared context is never dropped (it is
@@ -56,15 +57,23 @@ private:
     // for diagnostics. Caller must hold the shared MuPDF lock with m_ctx == nullptr.
     bool makeContext(const QString& source);
 
-    // Buffer-open body shared by openBuffer() and the EPUB tolerant-open retry.
+    // Buffer-open body shared by openBuffer() and the tolerant-open retries.
     // Caller must hold the shared MuPDF lock.
     bool openBufferLocked(const QByteArray& data, const QString& magic);
+
+    // Phase-2 FB2 retry: repair duplicated '=' in the XML and reopen via
+    // openBufferLocked with a ".fb2" magic. Sets m_usedFb2Repair on success.
+    // Caller must hold the shared MuPDF lock.
+    bool openFb2Repaired(const QByteArray& original, const QString& magic);
 
     // Shared post-open tail: reflow layout, theming, and the final page
     // count. suffix is the lower-cased extension of the source name (drives
     // the FB2 duotone-vs-stylesheet theming split); source is diagnostic only.
+    // On failure, *layoutFailure (when non-null) receives the fz_caught code
+    // from the layout/count step and the document is dropped.
     // Caller must hold the shared MuPDF lock with m_doc already opened.
-    bool finishOpen(const QString& source, const QString& suffix);
+    bool finishOpen(const QString& source, const QString& suffix,
+                    int* layoutFailure = nullptr);
 
     // Parses a MOBI/PRC stream and, if an EXTH cover record is present and
     // decodable, stores it into m_coverImage and returns true. Does NOT open
@@ -84,6 +93,7 @@ private:
     fz_document* m_doc = nullptr;
     int m_pageCount = 0;
     bool m_usedTolerantEpubRetry = false;
+    bool m_usedFb2Repair = false;
 
     // True for reflowable documents (EPUB/MOBI/FB2/HTML): their bodies are
     // themed through the user stylesheet, not the per-page duotone.

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="windows-1251"?>
+<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink">
+<description><title-info><genre>proce</genre><author><first-name>Франсуа</first-name><last-name>Рабле</last-name></author><book-title>Гаргантюа и Пантагрюэль</book-title></title-info></description>
+<body>
+<p>Незакрытый абзац
+</body>
+</FictionBook>
+</body>
+</FictionBook>

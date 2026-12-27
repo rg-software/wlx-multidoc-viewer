@@ -40,6 +40,10 @@ public:
     bool supportsSearch() const override;
     QVector<TextMatch> searchText(int page, const QString& needle, bool matchCase) override;
 
+    // Diagnostic/test hook: true when the inner FB2 needed the tolerant XML
+    // repair retry.
+    bool usedFb2Repair() const { return m_fb2.usedFb2Repair(); }
+
 private:
     // Delegate engine rendering the extracted FictionBook document.
     MuPdfEngine m_fb2;
