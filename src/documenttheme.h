@@ -126,11 +126,27 @@ inline uint32_t mixColor(uint32_t a, uint32_t b, int percentOfB) {
 // defined width takes the distribution branch instead and the table spans
 // the available width. Side effect: shrink-to-fit tables stretch full
 // width; acceptable here because publisher CSS is already off for reflowables.
+//
+// The layout-safety rules below are the reader baseline for reflowable EPUB/
+// MOBI/HTML bodies (publisher CSS is disabled). `pre-wrap` + `overflow-wrap`
+// keep long code lines and unbreakable URL/path tokens inside the page width;
+// MuPDF supports both. `display: block` on images makes each image occupy its
+// own line, so MuPDF's line-level pagination moves a whole image that would
+// not fit in the remaining page space to the next page instead of splitting
+// it. MuPDF also shrinks images to page width/height on its own, so no vh or
+// max-height rule is needed. Break/max-width declarations are kept as standard
+// CSS hints for other HTML engines, though stock MuPDF ignores them.
 inline std::string reflowCss() {
     const viewer_settings::Palette& p = viewer_settings::activePalette();
     return "html, body { background-color: " + hexColor(p.documentBg) +
            "; } body { color: " + hexColor(p.documentText) +
-           "; } table { width: 100%; }";
+           "; } table { width: 100%; }"
+           " img { display: block; max-width: 100%; height: auto;"
+           " break-inside: avoid; page-break-inside: avoid; }"
+           " pre, code, tt, kbd, samp, xmp, listing, plaintext {"
+           " white-space: pre-wrap; overflow-wrap: break-word;"
+           " word-wrap: break-word; max-width: 100%; box-sizing: border-box; }"
+           " th, td { overflow-wrap: break-word; word-wrap: break-word; }";
 }
 
 } // namespace documenttheme

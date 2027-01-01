@@ -775,6 +775,25 @@ if(WLX_BUILD_HARNESS AND WIN32)
         LibArchive::LibArchive
     )
 
+    # Headless EPUB reflow-baseline harness (improve-epub-reflow-baseline):
+    # long pre/code/unbreakable-token wrapping and whole-image pagination.
+    add_executable(harness-epub-reflow
+        tests/harness_epub_reflow.cpp
+        src/mupdfengine.cpp
+        src/pluginconfig.cpp
+    )
+    target_include_directories(harness-epub-reflow PRIVATE src
+        "${CMAKE_CURRENT_BINARY_DIR}"
+        "${CMAKE_CURRENT_BINARY_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}/include")
+    target_link_libraries(harness-epub-reflow
+        Qt6::Core
+        Qt6::Gui
+        ${MUPDF_TARGET}
+        wlx-raster-codecs
+        wlx-unarr
+        LibArchive::LibArchive
+    )
+
     # Headless reflowable page-count/sidebar harness: verifies the page count
     # survives the theme-stylesheet relayout (stale-count regression).
     add_executable(harness-epub-count
