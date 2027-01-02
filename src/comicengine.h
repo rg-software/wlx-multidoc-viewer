@@ -1,6 +1,7 @@
 #ifndef COMICENGINE_H
 #define COMICENGINE_H
 
+#include "comicinfo.h"
 #include "document.h"
 #include "rararchive.h"
 
@@ -12,11 +13,12 @@
 
 struct archive;
 
-// Comic book archive engine for CBZ (ZIP), CBR (RAR), and CB7 (7-Zip)
-// containers, read through libarchive. Pages are the image entries inside
+// Comic book archive engine for CBZ (ZIP), CBR (RAR4 via unarr, RAR5 via
+// libarchive), and CB7 (7-Zip) containers. Pages are the image entries inside
 // the archive in natural order; each page is decoded by the shared comic image
-// layer (Qt first, MuPDF fallback) into a bitmap. Image-only content: no text
-// layer, no outline.
+// layer (Qt first, MuPDF fallback) into a bitmap. Optional ComicInfo.xml
+// provides book metadata and bookmark-based outline navigation; there is no
+// text layer.
 class ComicEngine : public DocumentEngine {
 public:
     ComicEngine() = default;
@@ -47,6 +49,9 @@ private:
     bool m_useRar4 = false;
     QVector<QString> m_pages;
     mutable QHash<int, PageInfo> m_dimCache;
+    comicinfo::Data m_comicInfo;
+    QByteArray m_comicInfoXml;
+    int m_comicInfoDepth = -1;
     QString m_path;
     mutable RarArchive m_rar;
     QHash<QString, RarArchive::Entry> m_rarEntries;

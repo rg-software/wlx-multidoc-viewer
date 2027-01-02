@@ -1045,6 +1045,40 @@ if(WLX_BUILD_HARNESS AND WIN32)
         chmlib::chmlib
     )
 
+    # Headless ComicInfo harness (add-comicinfo-outline-metadata): metadata
+    # and bookmark outline across CBZ/CBR/CB7, fail-soft on absent/malformed.
+    add_executable(harness-comicinfo
+        tests/harness_comicinfo.cpp
+        src/viewercontroller.cpp
+        src/favorites.cpp
+        src/imagefolder.cpp
+        src/searchcontroller.cpp
+        src/textselection.cpp
+        src/formatdispatcher.cpp
+        src/fb2zipengine.cpp
+        src/mupdfengine.cpp
+        src/djvuengine.cpp
+        src/chmengine.cpp
+        src/comicengine.cpp
+        src/rararchive.cpp
+        src/comicimage.cpp
+        src/rastercodec.cpp
+        src/naturalsort.cpp
+        src/imageengine.cpp
+        src/pluginconfig.cpp
+    )
+    target_include_directories(harness-comicinfo PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(harness-comicinfo
+        Qt6::Core
+        Qt6::Gui
+        ${MUPDF_TARGET}
+        wlx-raster-codecs
+        wlx-unarr
+        ${DJVU_TARGET}
+        LibArchive::LibArchive
+        chmlib::chmlib
+    )
+
     # Headless WebP/AVIF harness (add-webp-avif-image-support): shared codec
     # dimensions/pixels, standalone routing/rendering, folder scanning, and
     # corrupt-file decline.

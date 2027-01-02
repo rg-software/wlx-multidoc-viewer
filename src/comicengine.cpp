@@ -52,6 +52,42 @@ QSize probeEntryPrefix(struct archive* ar) {
     return probeComicImageSize(prefix);
 }
 
+// Reads at most kMaxXmlBytes from the current libarchive entry without
+// decoding any images. The caller still skips the remaining payload.
+QByteArray readComicInfoPrefix(struct archive* ar) {
+    QByteArray xml;
+    const void* block = nullptr;
+    size_t size = 0;
+    la_int64_t offset = 0;
+    while (xml.size() < comicinfo::kMaxXmlBytes) {
+        const int r = ::archive_read_data_block(ar, &block, &size, &offset);
+        if (r == ARCHIVE_EOF || r < ARCHIVE_OK)
+            break;
+        if (size == 0)
+            continue;
+        const qsizetype take = std::min<qsizetype>(
+            comicinfo::kMaxXmlBytes - xml.size(),
+            static_cast<qsizetype>(size));
+        xml.append(static_cast<const char*>(block), take);
+        if (take < static_cast<qsizetype>(size))
+            break;
+    }
+    return xml;
+}
+
+// Prefer a root ComicInfo.xml over nested duplicates; equal depth keeps the
+// first entry encountered during the single enumeration pass.
+void captureComicInfo(const QString& name, const QByteArray& bytes,
+                      QByteArray& xml, int& depth) {
+    if (bytes.isEmpty())
+        return;
+    const int d = comicinfo::pathDepth(name);
+    if (depth < 0 || d < depth) {
+        xml = bytes;
+        depth = d;
+    }
+}
+
 } // namespace
 
 ComicEngine::~ComicEngine() {
@@ -81,6 +117,14 @@ bool ComicEngine::open(const QString& path) {
         QHash<QString, PageInfo> probedDims;
         const bool solid = m_rar.isSolid();
         for (const RarArchive::Entry& e : allEntries) {
+            if (comicinfo::isComicInfoEntry(e.name)) {
+                QByteArray xml;
+                // Solid streams require the remainder to be consumed so the
+                // shared decompression window stays valid.
+                if (m_rar.readPrefix(e, comicinfo::kMaxXmlBytes, &xml, solid))
+                    captureComicInfo(e.name, xml, m_comicInfoXml, m_comicInfoDepth);
+                continue;
+            }
             if (!isComicImageEntry(e.name)) {
                 // Solid streams require every preceding entry to be consumed
                 // so the shared decompression window stays valid.
@@ -115,6 +159,9 @@ bool ComicEngine::open(const QString& path) {
             if (it != probedDims.cend())
                 m_dimCache.insert(i + 1, it.value());
         }
+        m_comicInfo = comicinfo::parse(m_comicInfoXml, m_pages.size());
+        m_comicInfoXml.clear();
+        m_comicInfoDepth = -1;
         m_valid = true;
         qDebug() << "ComicEngine:" << m_pages.size() << "RAR4 image pages for" << path;
         return true;
@@ -176,15 +223,20 @@ bool ComicEngine::open(const QString& path) {
         const char* pn = ::archive_entry_pathname_utf8(entry);
         if (!pn)
             pn = ::archive_entry_pathname(entry);
-        if (pn && isComicImageEntry(QString::fromUtf8(pn))) {
+        if (pn) {
             const QString name = QString::fromUtf8(pn);
-            m_pages.append(name);
-            const QSize dims = probeEntryPrefix(ar);
-            if (dims.isValid() && !dims.isEmpty()) {
-                PageInfo info;
-                info.width = dims.width();
-                info.height = dims.height();
-                probedDims.insert(name, info);
+            if (comicinfo::isComicInfoEntry(name)) {
+                captureComicInfo(name, readComicInfoPrefix(ar),
+                                 m_comicInfoXml, m_comicInfoDepth);
+            } else if (isComicImageEntry(name)) {
+                m_pages.append(name);
+                const QSize dims = probeEntryPrefix(ar);
+                if (dims.isValid() && !dims.isEmpty()) {
+                    PageInfo info;
+                    info.width = dims.width();
+                    info.height = dims.height();
+                    probedDims.insert(name, info);
+                }
             }
         }
         ::archive_read_data_skip(ar);
@@ -211,6 +263,9 @@ bool ComicEngine::open(const QString& path) {
             m_dimCache.insert(i + 1, it.value());
     }
 
+    m_comicInfo = comicinfo::parse(m_comicInfoXml, m_pages.size());
+    m_comicInfoXml.clear();
+    m_comicInfoDepth = -1;
     m_valid = true;
     qDebug() << "ComicEngine:" << m_pages.size() << "image pages for" << path;
     return true;
@@ -221,6 +276,9 @@ void ComicEngine::dropArchive() {
     m_useRar4 = false;
     m_pages.clear();
     m_dimCache.clear();
+    m_comicInfo = {};
+    m_comicInfoXml.clear();
+    m_comicInfoDepth = -1;
     m_path.clear();
     m_rarEntries.clear();
     m_rar.close();
@@ -346,12 +404,13 @@ QString ComicEngine::extractText(int page) {
 }
 
 QString ComicEngine::metadata(const QString& key) const {
-    Q_UNUSED(key)
-    return {};
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return comicinfo::metadata(m_comicInfo, key);
 }
 
 QVector<OutlineItem> ComicEngine::outline() const {
-    return {};
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_comicInfo.outline;
 }
 
 PageInfo ComicEngine::pageDimensions(int page) const {
